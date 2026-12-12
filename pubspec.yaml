@@ -1,7 +1,13 @@
+# ═══════════════════════════════════════════════════════════════
+# pubspec.yaml  —  استبدله بالكامل ثم:
+#   flutter clean
+#   flutter pub get
+# (هذه النسخة لا تحتاج أي حزم إضافية غير الموجودة لديك — لتفتح فورًا)
+# ═══════════════════════════════════════════════════════════════
 name: download
 description: "لقطة — مدير تنزيلات الفيديو"
 publish_to: 'none'
-version: 1.0.0+1
+version: 3.2.0+3
 
 environment:
   sdk: ^3.14.0
@@ -13,7 +19,7 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.8
   google_fonts: ^6.2.1
-  youtube_explode_dart: ^2.3.0
+  youtube_explode_dart: ^2.4.0
   dio: ^5.7.0
   path_provider: ^2.1.4
   webview_flutter: ^4.10.0

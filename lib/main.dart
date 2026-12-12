@@ -1,31 +1,3 @@
-/* ═══════════════════════════════════════════════════════════════════════════
-   lib/main.dart  —  لـقـطـة | LAQTA  (نسخة مصححة بالكامل — 0 أخطاء)
-   ───────────────────────────────────────────────────────────────────────────
-   الإصلاحات عن النسخة السابقة:
-   • StreamInfo.itag  →  StreamInfo.tag   (الاسم الصحيح في youtube_explode_dart)
-   • v.isPlaying داخل فرع الصوت  →  v?.isPlaying ?? false  (فحص null)
-   • شبكة التحميل: SliverGrid كانت بمعاملات خاطئة → SliverChildBuilderDelegate
-   • return await داخل try  +  unawaited() للمهام الخلفية
-   • clamp().toDouble() حيث يلزم double  +  dispose للمتجر (إلغاء المؤقتات)
-   • withOpacity المستبدلة بـ withValues(alpha:)  (إزالة تحذيرات الإهمال)
-   • زر «استكشف الفيديوهات» في حالة التنزيلات الفارغة أصبح يعمل فعليًا
-
-   ▸ أندرويد — android/app/src/main/AndroidManifest.xml:
-     قبل <application>:
-       <uses-permission android:name="android.permission.INTERNET"/>
-     وداخل وسم <application>:
-       android:usesCleartextTraffic="true"
-     (minSdk ≥ 21). الحفظ في مجلد التطبيق الخارجي: لا يحتاج أذونات تخزين.
-
-   ▸ التشغيل:  flutter pub get  ثم  flutter run
-     (أندرويد/آيفون: التجربة الكاملة — ويندوز: البحث/التنزيل/المكتبة تعمل،
-      والمتصفح المدمج يظهر ببديل أنيق مع لصق الروابط)
-
-   ▸ ملاحظة قانونية: نزّل فقط المحتوى الذي تملك حق تنزيله؛ تنزيل فيديوهات
-     يوتيوب قد يخالف شروط الخدمة. الجودة المدمجة (فيديو+صوت) تصل عادةً
-     إلى 360p/720p، مع خيار صوت فقط حتى ~160kbps.
-   ═══════════════════════════════════════════════════════════════════════════ */
-
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -42,34 +14,37 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:open_filex/open_filex.dart';
 
-const kVersion = '1.0.1';
-const kUA =
+const kVersion = '3.2.0';
+const kMobileUA =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+const kDownloadUA =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await store.init();
+  try {
+    await store.init();
+  } catch (_) {}
   runApp(const LaqtaApp());
 }
 
-/* ═══════════════ 1) الهوية البصرية والثيم ═══════════════ */
+/* ═══════════════ 1) الهوية البصرية ═══════════════ */
 
 class C {
-  static const bg = Color(0xFF0A0D1C); // ليل نيلي عميق
+  static const bg = Color(0xFF0A0D1C);
   static const surface = Color(0xFF121631);
   static const surfaceHi = Color(0xFF1B2145);
   static const line = Color(0xFF262E5C);
-  static const primary = Color(0xFFFF3D6E); // توتي ناري — طاقة التنزيل
-  static const ember = Color(0xFFFF7A3D); // جمرة برتقالية
-  static const violet = Color(0xFF7C5CFF); // بنفسج كهربائي
-  static const cyan = Color(0xFF29D9FF); // سماوي معلومات
-  static const gold = Color(0xFFFFC24B); // كهرماني تحذير/إيقاف
-  static const mint = Color(0xFF2BE0A6); // نعناعي نجاح/اكتمال
+  static const primary = Color(0xFFFF3D6E);
+  static const ember = Color(0xFFFF7A3D);
+  static const violet = Color(0xFF7C5CFF);
+  static const cyan = Color(0xFF29D9FF);
+  static const gold = Color(0xFFFFC24B);
+  static const mint = Color(0xFF2BE0A6);
   static const danger = Color(0xFFFF5C5C);
   static const text = Color(0xFFF2F4FF);
   static const dim = Color(0xFF9AA3C7);
   static const scrim = Color(0xB3050710);
-
   static const fireGrad = [primary, ember];
   static const neonGrad = [violet, cyan];
   static const mintGrad = [mint, cyan];
@@ -165,13 +140,13 @@ class LaqtaApp extends StatelessWidget {
   }
 }
 
-/* ═══════════════ 2) أدوات مساعدة وتنسيق ═══════════════ */
+/* ═══════════════ 2) أدوات ═══════════════ */
 
 String fmtBytes(num b) {
   if (b <= 0) return '—';
   if (b < 1024) return '$b B';
-  if (b < 1024 * 1024) return '${(b / 1024).toStringAsFixed(0)} KB';
-  if (b < 1024 * 1024 * 1024) return '${(b / 1048576).toStringAsFixed(1)} MB';
+  if (b < 1048576) return '${(b / 1024).toStringAsFixed(0)} KB';
+  if (b < 1073741824) return '${(b / 1048576).toStringAsFixed(1)} MB';
   return '${(b / 1073741824).toStringAsFixed(2)} GB';
 }
 
@@ -211,6 +186,19 @@ Future<String> uniquePath(String dir, String base, String ext) async {
   }
   return p;
 }
+
+final _mediaExt = RegExp(
+  r'\.(m3u8|mp4|mpd|webm|mov|m4v|m4a|ts)(\?|#|$)',
+  caseSensitive: false,
+);
+
+String extForKind(String k) => switch (k) {
+  'TS' => 'ts',
+  'WEBM' => 'webm',
+  'M4A' => 'm4a',
+  'HLS' => 'ts',
+  _ => 'mp4',
+};
 
 String friendlyError(Object e) {
   if (e is SocketException || e is HttpException)
@@ -314,6 +302,48 @@ Future<bool> confirmDialog(
   return r == true;
 }
 
+Future<String?> renameDialog(BuildContext context, String current) async {
+  final ctrl = TextEditingController(text: current);
+  final r = await showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text(
+        'إعادة تسمية',
+        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+      ),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        style: const TextStyle(fontSize: 14),
+        decoration: InputDecoration(
+          hintText: 'الاسم الجديد',
+          filled: true,
+          fillColor: C.surfaceHi,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(12),
+            borderSide: const BorderSide(color: C.line),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c),
+          child: const Text('إلغاء', style: TextStyle(color: C.dim)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(c, ctrl.text.trim()),
+          child: const Text(
+            'حفظ',
+            style: TextStyle(color: C.mint, fontWeight: FontWeight.w800),
+          ),
+        ),
+      ],
+    ),
+  );
+  ctrl.dispose();
+  return r;
+}
+
 Future<void> openExternal(String path) async {
   try {
     if (Platform.isWindows) {
@@ -403,17 +433,32 @@ class HlsInfo {
   });
 }
 
+class RangePart {
+  int index, start, end, done;
+  RangePart(this.index, this.start, this.end, this.done);
+  Map<String, dynamic> toJson() => {
+    'i': index,
+    's': start,
+    'e': end,
+    'd': done,
+  };
+  static RangePart fromJson(Map<String, dynamic> j) =>
+      RangePart(j['i'], j['s'], j['e'], j['d'] ?? 0);
+}
+
 class DownloadTask {
   String id, title, url, filePath, partPath, quality, ext;
   String? thumbUrl, videoId, pageUrl, error;
   int? itag;
-  bool isAudio, isHls;
+  bool isAudio, isHls, multi;
   int totalBytes, receivedBytes, segCount, segIndex;
   TaskState state;
   DateTime createdAt;
   DateTime? completedAt;
   double speed = 0;
   CancelToken? token;
+  final List<CancelToken> tokens = [];
+  final List<RangePart> parts = [];
   bool pauseRequested = false, deleted = false, retried = false;
   int lastTick = 0;
 
@@ -431,6 +476,7 @@ class DownloadTask {
     this.itag,
     this.isAudio = false,
     this.isHls = false,
+    this.multi = false,
     this.totalBytes = -1,
     this.receivedBytes = 0,
     this.segCount = 0,
@@ -462,40 +508,49 @@ class DownloadTask {
     'itag': itag,
     'isAudio': isAudio,
     'isHls': isHls,
+    'multi': multi,
     'totalBytes': totalBytes,
     'receivedBytes': receivedBytes,
     'segCount': segCount,
     'segIndex': segIndex,
+    'parts': parts.map((p) => p.toJson()).toList(),
     'state': done ? TaskState.completed.index : TaskState.paused.index,
     'createdAt': createdAt.toIso8601String(),
     'completedAt': completedAt?.toIso8601String(),
   };
 
-  static DownloadTask fromJson(Map<String, dynamic> j) => DownloadTask(
-    id: j['id'],
-    title: j['title'],
-    url: j['url'],
-    filePath: j['filePath'],
-    partPath: j['partPath'],
-    quality: j['quality'],
-    ext: j['ext'],
-    thumbUrl: j['thumbUrl'],
-    videoId: j['videoId'],
-    pageUrl: j['pageUrl'],
-    itag: j['itag'],
-    isAudio: j['isAudio'] ?? false,
-    isHls: j['isHls'] ?? false,
-    totalBytes: j['totalBytes'] ?? -1,
-    receivedBytes: j['receivedBytes'] ?? 0,
-    segCount: j['segCount'] ?? 0,
-    segIndex: j['segIndex'] ?? 0,
-    state: TaskState.values[j['state'] ?? 2],
-    createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
-    completedAt: DateTime.tryParse(j['completedAt'] ?? ''),
-  );
+  static DownloadTask fromJson(Map<String, dynamic> j) {
+    final t = DownloadTask(
+      id: j['id'],
+      title: j['title'],
+      url: j['url'],
+      filePath: j['filePath'],
+      partPath: j['partPath'],
+      quality: j['quality'],
+      ext: j['ext'],
+      thumbUrl: j['thumbUrl'],
+      videoId: j['videoId'],
+      pageUrl: j['pageUrl'],
+      itag: j['itag'],
+      isAudio: j['isAudio'] ?? false,
+      isHls: j['isHls'] ?? false,
+      multi: j['multi'] ?? false,
+      totalBytes: j['totalBytes'] ?? -1,
+      receivedBytes: j['receivedBytes'] ?? 0,
+      segCount: j['segCount'] ?? 0,
+      segIndex: j['segIndex'] ?? 0,
+      state: TaskState.values[j['state'] ?? 2],
+      createdAt: DateTime.tryParse(j['createdAt'] ?? '') ?? DateTime.now(),
+      completedAt: DateTime.tryParse(j['completedAt'] ?? ''),
+    );
+    for (final p in (j['parts'] as List? ?? [])) {
+      t.parts.add(RangePart.fromJson(Map<String, dynamic>.from(p)));
+    }
+    return t;
+  }
 }
 
-/* ═══════════════ 4) المتجر + محرك التنزيل ═══════════════ */
+/* ═══════════════ 4) المتجر + المحرك ═══════════════ */
 
 class Cat {
   final String label, emoji, query;
@@ -513,34 +568,38 @@ const kCats = <Cat>[
 ];
 
 class AppStore extends ChangeNotifier {
-  final yt = YoutubeExplode();
-  final dio = Dio(
+  YoutubeExplode? _yt;
+  YoutubeExplode get yt => _yt ??= YoutubeExplode();
+  Dio? _dio;
+  Dio get dio => _dio ??= Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 25),
-      receiveTimeout: const Duration(seconds: 60),
+      receiveTimeout: const Duration(seconds: 90),
       followRedirects: true,
       maxRedirects: 5,
-      headers: {'User-Agent': kUA},
+      headers: {'User-Agent': kDownloadUA},
     ),
   );
 
   final List<DownloadTask> tasks = [];
-  String dirPath = '';
-  String _metaPath = '';
+  final quickBusy = <String>{};
+  final List<String> searchHistory = [];
+  String dirPath = '', _metaPath = '';
   int maxConcurrent = 2;
+  int parallel = 3;
+  String quickQuality = 'best';
+  String? pendingBrowserUrl;
   WebViewController? webController;
 
   final _manifests = <String, StreamManifest>{};
   final _videos = <String, Video>{};
   final _feedCache = <String, List<FeedVideo>>{};
 
-  // حالة الاستكشاف
   List<FeedVideo> feed = [];
   bool feedLoading = false;
   String? feedError;
   Cat activeCat = kCats.first;
 
-  // حالة البحث
   List<FeedVideo> searchResults = [];
   bool searchLoading = false;
   String? searchError, searchQuery;
@@ -558,8 +617,8 @@ class AppStore extends ChangeNotifier {
   void dispose() {
     _ticker?.cancel();
     _saveTimer?.cancel();
-    yt.close();
-    dio.close();
+    _yt?.close();
+    _dio?.close();
     super.dispose();
   }
 
@@ -586,32 +645,50 @@ class AppStore extends ChangeNotifier {
           3,
           math.max(1, (j['maxConcurrent'] ?? 2) as int),
         );
+        parallel = math.min(4, math.max(1, (j['parallel'] ?? 3) as int));
+        quickQuality = (j['quickQuality'] ?? 'best') as String;
+        for (final h in (j['searchHistory'] as List? ?? [])) {
+          searchHistory.add(h as String);
+        }
         for (final t in (j['tasks'] as List)) {
           final task = DownloadTask.fromJson(Map<String, dynamic>.from(t));
           if (task.done) {
             if (await File(task.filePath).exists()) tasks.add(task);
           } else {
-            final part = File(task.partPath);
-            if (await part.exists()) {
-              if (!task.isHls) task.receivedBytes = await part.length();
+            if (task.multi) {
+              var sum = 0;
+              for (final p in task.parts) {
+                final pf = File('${task.partPath}.${p.index}');
+                p.done = await pf.exists()
+                    ? math.min(await pf.length(), p.end - p.start + 1)
+                    : 0;
+                sum += p.done;
+              }
+              task.receivedBytes = sum;
             } else {
-              task.receivedBytes = 0;
-              task.segIndex = 0;
+              final part = File(task.partPath);
+              if (await part.exists()) {
+                if (!task.isHls) task.receivedBytes = await part.length();
+              } else {
+                task.receivedBytes = 0;
+                task.segIndex = 0;
+              }
             }
             task.state = TaskState.paused;
             tasks.add(task);
           }
         }
       }
-    } catch (_) {
-      /* سجل تالف → نبدأ نظيفًا */
-    }
+    } catch (_) {}
 
     _ticker = Timer.periodic(const Duration(milliseconds: 600), (_) {
       var any = false;
       for (final t in tasks) {
         if (t.running) {
           any = true;
+          if (t.multi) {
+            t.receivedBytes = t.parts.fold<int>(0, (s, p) => s + p.done);
+          }
           final delta = t.receivedBytes - t.lastTick;
           t.speed = delta / 0.6;
           t.lastTick = t.receivedBytes;
@@ -621,6 +698,7 @@ class AppStore extends ChangeNotifier {
       }
       if (any) notifyListeners();
     });
+
     unawaited(loadFeed(kCats.first));
   }
 
@@ -631,6 +709,9 @@ class AppStore extends ChangeNotifier {
         await File(_metaPath).writeAsString(
           jsonEncode({
             'maxConcurrent': maxConcurrent,
+            'parallel': parallel,
+            'quickQuality': quickQuality,
+            'searchHistory': searchHistory,
             'tasks': tasks.map((t) => t.toJson()).toList(),
           }),
         );
@@ -645,7 +726,32 @@ class AppStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /* —— التغذية والبحث —— */
+  void setParallel(int n) {
+    parallel = math.min(4, math.max(1, n));
+    _save();
+    notifyListeners();
+  }
+
+  void setQuickQuality(String q) {
+    quickQuality = q;
+    _save();
+    notifyListeners();
+  }
+
+  void _addHistory(String q) {
+    q = q.trim();
+    if (q.isEmpty) return;
+    searchHistory.remove(q);
+    searchHistory.insert(0, q);
+    if (searchHistory.length > 12) searchHistory.removeLast();
+    _save();
+  }
+
+  void clearHistory() {
+    searchHistory.clear();
+    _save();
+    notifyListeners();
+  }
 
   Future<void> loadFeed(Cat cat, {bool force = false}) async {
     activeCat = cat;
@@ -685,6 +791,7 @@ class AppStore extends ChangeNotifier {
   Future<void> runSearch(String q) async {
     q = q.trim();
     if (q.isEmpty) return;
+    _addHistory(q);
     searchQuery = q;
     searchLoading = true;
     searchError = null;
@@ -729,7 +836,196 @@ class AppStore extends ChangeNotifier {
     return YtBundle(video, manifest);
   }
 
-  /* —— إنشاء المهام —— */
+  Future<List<FeedVideo>> playlistVideos(String url) async {
+    final listId = Uri.tryParse(url)?.queryParameters['list'];
+    if (listId == null || listId.isEmpty) throw 'رابط قائمة تشغيل غير صالح';
+    final vids = await yt.playlists
+        .getVideos(PlaylistId(listId))
+        .take(60)
+        .toList();
+    return [
+      for (final v in vids)
+        FeedVideo(
+          v.id.value,
+          v.title,
+          v.author,
+          v.thumbnails.mediumResUrl,
+          v.duration,
+        ),
+    ];
+  }
+
+  Future<int> downloadPlaylistVideos(List<FeedVideo> vids) async {
+    var ok = 0;
+    for (final v in vids) {
+      try {
+        final b = await bundle(v.id);
+        StreamInfo? s;
+        var audio = false;
+        if (quickQuality == 'audio') {
+          if (b.audio.isNotEmpty) {
+            s = b.audio.first;
+            audio = true;
+          }
+        } else {
+          s = _pickMuxed(b.muxed);
+          if (s == null && b.audio.isNotEmpty) {
+            s = b.audio.first;
+            audio = true;
+          }
+        }
+        if (s != null) {
+          await enqueueYoutube(b, s, audio: audio, silent: true);
+          ok++;
+        }
+      } catch (_) {}
+    }
+    appSnack(
+      'أُضيف $ok فيديو من القائمة إلى التنزيلات',
+      icon: Icons.playlist_add_check_rounded,
+      color: C.mint,
+      action: 'عرض',
+      onAction: () => AppNav.tab.value = 2,
+    );
+    return ok;
+  }
+
+  Future<void> smartHandle(String text, {bool forceBrowser = false}) async {
+    text = text.trim();
+    if (text.isEmpty) return;
+    final url =
+        RegExp(
+          r'https?://[^\s]+',
+          caseSensitive: false,
+        ).firstMatch(text)?.group(0) ??
+        text;
+    final uri = Uri.tryParse(url);
+    final listId = uri?.queryParameters['list'];
+    final id = VideoId.parseVideoId(url);
+
+    if (!forceBrowser && listId != null && listId.isNotEmpty && id == null) {
+      final ctx = AppNav.nav.currentContext;
+      if (ctx != null) showAppSheet(ctx, (_) => PlaylistSheet(url: url));
+      return;
+    }
+    if (id != null && !forceBrowser) {
+      await quickDownload(id);
+      return;
+    }
+    if (!forceBrowser && _mediaExt.hasMatch(url)) {
+      final kind = url.toLowerCase().contains('.m3u8') ? 'HLS' : 'MP4';
+      await quickSniffDownload(
+        Detected(url, 'فيديو مباشر', url),
+        forcedKind: kind,
+      );
+      return;
+    }
+    if (RegExp(r'^https?://', caseSensitive: false).hasMatch(url)) {
+      if (webController != null) {
+        AppNav.tab.value = 1;
+        unawaited(webController!.loadRequest(Uri.parse(url)));
+        appSnack(
+          'فُتح في المتصفح — شغّل الفيديو ليُكتشف تلقائيًا',
+          icon: Icons.public_rounded,
+          color: C.cyan,
+        );
+      } else {
+        pendingBrowserUrl = url;
+        AppNav.tab.value = 1;
+      }
+      return;
+    }
+    unawaited(runSearch(text));
+  }
+
+  MuxedStreamInfo? _pickMuxed(List<MuxedStreamInfo> m) {
+    if (m.isEmpty) return null;
+    if (quickQuality == 'balanced') {
+      for (final s in m) {
+        if (s.videoResolution.height <= 480) return s;
+      }
+      return m.last;
+    }
+    return m.first;
+  }
+
+  Future<void> quickDownload(String id) async {
+    if (quickBusy.contains(id)) return;
+    quickBusy.add(id);
+    notifyListeners();
+    unawaited(HapticFeedback.lightImpact());
+    try {
+      final b = await bundle(id);
+      StreamInfo? s;
+      var audio = false;
+      if (quickQuality == 'audio') {
+        if (b.audio.isNotEmpty) {
+          s = b.audio.first;
+          audio = true;
+        }
+      } else {
+        s = _pickMuxed(b.muxed);
+        if (s == null && b.audio.isNotEmpty) {
+          s = b.audio.first;
+          audio = true;
+        }
+      }
+      if (s == null) {
+        appSnack(
+          'لا تتوفر صيغة قابلة للتنزيل لهذا الفيديو',
+          icon: Icons.error_rounded,
+          color: C.danger,
+        );
+        return;
+      }
+      await enqueueYoutube(b, s, audio: audio);
+    } catch (e) {
+      appSnack(friendlyError(e), icon: Icons.error_rounded, color: C.danger);
+    } finally {
+      quickBusy.remove(id);
+      notifyListeners();
+    }
+  }
+
+  Future<void> quickSniffDownload(Detected d, {String? forcedKind}) async {
+    final kind = forcedKind ?? d.kind;
+    try {
+      if (kind == 'DASH') {
+        appSnack(
+          'صيغة DASH غير مدعومة — جرّب جودة أخرى من القائمة',
+          icon: Icons.block_rounded,
+          color: C.danger,
+        );
+        return;
+      }
+      if (kind == 'HLS') {
+        var info = await resolveHls(d.url, d.page);
+        var quality = 'HLS';
+        if (info.master) {
+          if (info.variants.isEmpty) throw 'لا جودات متاحة';
+          quality = info.variants.first.label;
+          info = await resolveHls(info.variants.first.url, d.page);
+        }
+        if (info.encrypted) throw 'البث محمي بالتشفير';
+        if (info.live) throw 'بث مباشر غير مدعوم';
+        await enqueueHls(
+          title: d.title.isEmpty ? Uri.parse(d.url).host : d.title,
+          info: info,
+          pageUrl: d.page,
+          quality: quality,
+        );
+      } else {
+        await enqueueDirect(
+          title: d.title.isEmpty ? Uri.parse(d.url).host : d.title,
+          url: d.url,
+          pageUrl: d.page,
+          ext: extForKind(kind),
+        );
+      }
+    } catch (e) {
+      appSnack(friendlyError(e), icon: Icons.error_rounded, color: C.danger);
+    }
+  }
 
   String _newId() =>
       '${DateTime.now().microsecondsSinceEpoch}${math.Random().nextInt(999)}';
@@ -738,14 +1034,18 @@ class AppStore extends ChangeNotifier {
     YtBundle b,
     StreamInfo s, {
     required bool audio,
+    bool silent = false,
   }) async {
     final v = b.video;
     final quality = audio
         ? '${(s is AudioOnlyStreamInfo ? s.bitrate.bitsPerSecond ~/ 1000 : 128)}kbps صوت'
         : (s is MuxedStreamInfo ? s.qualityLabel : 'فيديو');
     final ext = s.container.name;
-    final base = '${sanitizeName(v.title)} [$quality]';
-    final path = await uniquePath(dirPath, base, ext);
+    final path = await uniquePath(
+      dirPath,
+      '${sanitizeName(v.title)} [$quality]',
+      ext,
+    );
     final t = DownloadTask(
       id: _newId(),
       title: v.title,
@@ -756,7 +1056,7 @@ class AppStore extends ChangeNotifier {
       ext: ext,
       thumbUrl: v.thumbnails.highResUrl,
       videoId: v.id.value,
-      itag: s.tag, // ✔ الاسم الصحيح في youtube_explode_dart
+      itag: s.tag,
       isAudio: audio,
       totalBytes: s.size.totalBytes,
     );
@@ -764,13 +1064,15 @@ class AppStore extends ChangeNotifier {
     _save();
     _pump();
     notifyListeners();
-    appSnack(
-      'بدأ التنزيل: ${v.title}',
-      icon: Icons.download_rounded,
-      color: C.cyan,
-      action: 'عرض',
-      onAction: () => AppNav.tab.value = 2,
-    );
+    if (!silent) {
+      appSnack(
+        'بدأ التنزيل: ${v.title}',
+        icon: Icons.download_rounded,
+        color: C.cyan,
+        action: 'عرض',
+        onAction: () => AppNav.tab.value = 2,
+      );
+    }
   }
 
   Future<void> enqueueDirect({
@@ -839,8 +1141,6 @@ class AppStore extends ChangeNotifier {
     );
   }
 
-  /* —— HLS: قراءة قوائم التشغيل —— */
-
   Future<String> _fetchText(String url, String? referer) async {
     final r = await dio.get<String>(
       url,
@@ -902,8 +1202,7 @@ class AppStore extends ChangeNotifier {
         text.contains('#EXT-X-KEY') && !text.contains('METHOD=NONE');
     final live = !text.contains('#EXT-X-ENDLIST');
     String? init;
-    var segs = 0;
-    var fmp4 = false;
+    var segs = 0, fmp4 = false;
     for (final raw in text.split('\n')) {
       final l = raw.trim();
       if (l.startsWith('#EXT-X-MAP')) {
@@ -929,8 +1228,6 @@ class AppStore extends ChangeNotifier {
     );
   }
 
-  /* —— الطابور —— */
-
   void _pump() {
     final running = tasks.where((t) => t.running).length;
     var slots = maxConcurrent - running;
@@ -939,6 +1236,7 @@ class AppStore extends ChangeNotifier {
       if (t.state == TaskState.queued) {
         slots--;
         t.token = CancelToken();
+        t.tokens.clear();
         t.pauseRequested = false;
         t.error = null;
         t.state = TaskState.downloading;
@@ -947,6 +1245,13 @@ class AppStore extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  void _cancelAllTokens(DownloadTask t) {
+    t.token?.cancel('stop');
+    for (final tok in t.tokens) {
+      tok.cancel('stop');
+    }
   }
 
   Future<void> _run(DownloadTask t) async {
@@ -961,7 +1266,8 @@ class AppStore extends ChangeNotifier {
       if (t.deleted) return;
       final cancelled =
           t.pauseRequested ||
-          (e is DioException && e.type == DioExceptionType.cancel);
+          (e is DioException && e.type == DioExceptionType.cancel) ||
+          e == 'paused';
       if (cancelled) {
         t.state = TaskState.paused;
       } else if (e is DioException &&
@@ -974,11 +1280,11 @@ class AppStore extends ChangeNotifier {
           final m = await yt.videos.streamsClient.getManifest(t.videoId!);
           _manifests[t.videoId!] = m;
           final all = <StreamInfo>[...m.muxed, ...m.audioOnly];
-          final match = all.where((s) => s.tag == t.itag).toList(); // ✔ tag
+          final match = all.where((s) => s.tag == t.itag).toList();
           if (match.isNotEmpty) {
             t.url = match.first.url.toString();
             notifyListeners();
-            return await _run(t); // ✔ await داخل try
+            return await _run(t);
           }
         } catch (_) {}
         t.state = TaskState.failed;
@@ -995,42 +1301,76 @@ class AppStore extends ChangeNotifier {
   }
 
   Future<void> _runDirect(DownloadTask t) async {
-    final part = File(t.partPath);
-    var existing = await part.exists() ? await part.length() : 0;
     final headers = <String, String>{
+      'User-Agent': kDownloadUA,
       if (t.pageUrl != null) 'Referer': t.pageUrl!,
-      if (existing > 0) 'Range': 'bytes=$existing-',
     };
-    final res = await dio.get<ResponseBody>(
+    final part = File(t.partPath);
+    final hasOldPart = await part.exists() && await part.length() > 0;
+
+    if (t.multi && t.parts.isNotEmpty) {
+      await _runMulti(t, t.totalBytes, headers);
+      return;
+    }
+
+    final probe = await dio.get<ResponseBody>(
       t.url,
       cancelToken: t.token,
       options: Options(
         responseType: ResponseType.stream,
-        headers: headers,
+        headers: {...headers, 'Range': 'bytes=0-0'},
         validateStatus: (s) => s != null && s >= 200 && s < 400,
       ),
     );
-    if (existing > 0 && res.statusCode != 206) {
-      existing = 0;
-      if (await part.exists()) await part.delete();
+
+    if (probe.statusCode == 200) {
+      await _consumeFull(t, probe, part);
+      return;
     }
-    final cl = int.tryParse(res.headers.value('content-length') ?? '') ?? -1;
-    if (res.statusCode == 206) {
-      final cr = res.headers.value('content-range') ?? '';
-      final total = int.tryParse(cr.split('/').last);
-      if (total != null && total > 0) {
-        t.totalBytes = total;
-      } else if (cl > 0) {
-        t.totalBytes = cl + existing;
+
+    final cr = probe.headers.value('content-range') ?? '';
+    final total = int.tryParse(cr.split('/').last) ?? -1;
+    if (total > 0) t.totalBytes = total;
+    await probe.data!.stream.drain<void>();
+
+    if (!hasOldPart && parallel > 1 && total > 2 * 1024 * 1024) {
+      try {
+        await _runMulti(t, total, headers);
+        return;
+      } catch (e) {
+        final cancelled =
+            t.pauseRequested ||
+            t.deleted ||
+            (e is DioException && e.type == DioExceptionType.cancel) ||
+            e == 'paused';
+        final is403 = e is DioException && e.response?.statusCode == 403;
+        if (cancelled || is403) rethrow;
+        await _cleanParts(t);
+        t.multi = false;
+        t.parts.clear();
+        t.receivedBytes = 0;
       }
-    } else if (cl > 0) {
-      t.totalBytes = cl;
     }
-    t.receivedBytes = existing;
-    t.lastTick = existing;
+    await _runSingleRange(t, headers);
+  }
+
+  Future<void> _consumeFull(
+    DownloadTask t,
+    Response<ResponseBody> res,
+    File part,
+  ) async {
+    if (await part.exists()) await part.delete();
+    final cl = int.tryParse(res.headers.value('content-length') ?? '') ?? -1;
+    if (cl > 0) t.totalBytes = cl;
+    t.receivedBytes = 0;
+    t.lastTick = 0;
     final raf = await part.open(mode: FileMode.append);
     try {
       await for (final chunk in res.data!.stream) {
+        if (t.pauseRequested || t.deleted) {
+          t.token?.cancel();
+          throw 'paused';
+        }
         await raf.writeFrom(chunk);
         t.receivedBytes += chunk.length;
       }
@@ -1039,11 +1379,205 @@ class AppStore extends ChangeNotifier {
     }
   }
 
+  Future<void> _runSingleRange(
+    DownloadTask t,
+    Map<String, String> headers,
+  ) async {
+    final part = File(t.partPath);
+    var existing = await part.exists() ? await part.length() : 0;
+    var attempt = 0;
+    while (true) {
+      if (t.pauseRequested || t.deleted) throw 'paused';
+      try {
+        final res = await dio.get<ResponseBody>(
+          t.url,
+          cancelToken: t.token,
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: {
+              ...headers,
+              if (existing > 0) 'Range': 'bytes=$existing-',
+            },
+            validateStatus: (s) => s != null && s >= 200 && s < 400,
+          ),
+        );
+        if (existing > 0 && res.statusCode != 206) {
+          existing = 0;
+          if (await part.exists()) await part.delete();
+        }
+        final cl =
+            int.tryParse(res.headers.value('content-length') ?? '') ?? -1;
+        if (res.statusCode == 206) {
+          final cr = res.headers.value('content-range') ?? '';
+          final total = int.tryParse(cr.split('/').last);
+          if (total != null && total > 0) {
+            t.totalBytes = total;
+          } else if (cl > 0) {
+            t.totalBytes = cl + existing;
+          }
+        } else if (cl > 0) {
+          t.totalBytes = cl;
+        }
+        t.receivedBytes = existing;
+        t.lastTick = existing;
+        final raf = await part.open(mode: FileMode.append);
+        try {
+          await for (final chunk in res.data!.stream) {
+            if (t.pauseRequested || t.deleted) {
+              t.token?.cancel();
+              throw 'paused';
+            }
+            await raf.writeFrom(chunk);
+            t.receivedBytes += chunk.length;
+            existing = t.receivedBytes;
+          }
+        } finally {
+          await raf.close();
+        }
+        return;
+      } on DioException catch (e) {
+        if (e.type == DioExceptionType.cancel || t.pauseRequested || t.deleted)
+          rethrow;
+        if (e.response?.statusCode == 403) rethrow;
+        attempt++;
+        if (attempt > 3) rethrow;
+        await Future<void>.delayed(Duration(seconds: attempt * 2));
+        existing = await part.exists() ? await part.length() : 0;
+      }
+    }
+  }
+
+  Future<void> _cleanParts(DownloadTask t) async {
+    for (final p in t.parts) {
+      final f = File('${t.partPath}.${p.index}');
+      if (await f.exists()) await f.delete().catchError((_) => f);
+    }
+  }
+
+  Future<void> _runMulti(
+    DownloadTask t,
+    int total,
+    Map<String, String> headers,
+  ) async {
+    t.multi = true;
+    final n = math.min(4, math.max(1, parallel));
+    if (t.parts.isEmpty) {
+      final chunk = (total / n).ceil();
+      for (var i = 0; i < n; i++) {
+        final start = i * chunk;
+        final end = math.min(total - 1, start + chunk - 1);
+        if (start <= end) t.parts.add(RangePart(i, start, end, 0));
+      }
+    }
+    for (final p in t.parts) {
+      final f = File('${t.partPath}.${p.index}');
+      final len = p.end - p.start + 1;
+      p.done = await f.exists() ? math.min(await f.length(), len) : 0;
+    }
+    t.receivedBytes = t.parts.fold<int>(0, (s, p) => s + p.done);
+    t.lastTick = t.receivedBytes;
+
+    Future<void> worker(RangePart p) async {
+      try {
+        await _multiWorker(t, p, headers);
+      } catch (e) {
+        _cancelAllTokens(t);
+        rethrow;
+      }
+    }
+
+    await Future.wait([for (final p in t.parts) worker(p)]);
+
+    final out = File(t.partPath);
+    if (await out.exists()) await out.delete();
+    final sink = out.openWrite();
+    try {
+      for (final p in t.parts) {
+        await sink.addStream(File('${t.partPath}.${p.index}').openRead());
+      }
+    } finally {
+      await sink.close();
+    }
+    await _cleanParts(t);
+    t.parts.clear();
+    t.multi = false;
+    t.receivedBytes = total;
+  }
+
+  Future<void> _multiWorker(
+    DownloadTask t,
+    RangePart p,
+    Map<String, String> headers,
+  ) async {
+    final f = File('${t.partPath}.${p.index}');
+    final len = p.end - p.start + 1;
+    var attempt = 0;
+    while (p.done < len) {
+      if (t.pauseRequested || t.deleted) throw 'paused';
+      final token = CancelToken();
+      t.tokens.add(token);
+      try {
+        final from = p.start + p.done;
+        final res = await dio.get<ResponseBody>(
+          t.url,
+          cancelToken: token,
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: {...headers, 'Range': 'bytes=$from-${p.end}'},
+            validateStatus: (s) => s == 206 || s == 200,
+          ),
+        );
+        final full = res.statusCode == 200;
+        var abs = full ? 0 : from;
+        final raf = await f.open(mode: FileMode.append);
+        try {
+          await for (final chunk in res.data!.stream) {
+            if (t.pauseRequested || t.deleted) {
+              token.cancel();
+              throw 'paused';
+            }
+            var data = chunk;
+            if (abs < from) {
+              final skip = math.min(chunk.length, from - abs);
+              abs += skip;
+              data = chunk.sublist(skip);
+              if (data.isEmpty) continue;
+            }
+            final take = math.min(data.length, (p.end + 1) - abs);
+            if (take < data.length) data = data.sublist(0, take);
+            if (data.isEmpty) break;
+            await raf.writeFrom(data);
+            p.done += data.length;
+            abs += data.length;
+            if (abs > p.end) break;
+          }
+        } finally {
+          await raf.close();
+        }
+        t.tokens.remove(token);
+        attempt = 0;
+        if (p.done >= len) return;
+      } on DioException catch (e) {
+        t.tokens.remove(token);
+        if (e.type == DioExceptionType.cancel || t.pauseRequested || t.deleted)
+          rethrow;
+        if (e.response?.statusCode == 403) rethrow;
+        attempt++;
+        if (attempt > 3) rethrow;
+        await Future<void>.delayed(Duration(seconds: attempt * 2));
+        p.done = await f.exists() ? math.min(await f.length(), len) : p.done;
+      } catch (e) {
+        t.tokens.remove(token);
+        rethrow;
+      }
+    }
+  }
+
   Future<void> _runHls(DownloadTask t) async {
     final info = await resolveHls(t.url, t.pageUrl);
     if (info.master) throw 'رابط رئيسي غير صالح للتنزيل المباشر';
     if (info.encrypted) throw 'البث محمي بالتشفير ولا يمكن تنزيله';
-    if (info.live) throw 'بث مباشر — التنزيل متاح للفيديوهات المسجلة فقط';
+    if (info.live) throw 'بث مباشر — التنزيل للفيديوهات المسجلة فقط';
 
     final text = await _fetchText(t.url, t.pageUrl);
     final base = Uri.parse(t.url);
@@ -1076,7 +1610,7 @@ class AppStore extends ChangeNotifier {
     final raf = await part.open(mode: FileMode.append);
     try {
       for (var i = t.segIndex; i < segs.length; i++) {
-        if (t.pauseRequested) throw 'paused';
+        if (t.pauseRequested || t.deleted) throw 'paused';
         final r = await dio.get<List<int>>(
           segs[i],
           cancelToken: t.token,
@@ -1114,6 +1648,7 @@ class AppStore extends ChangeNotifier {
     t.completedAt = DateTime.now();
     if (t.totalBytes <= 0) t.totalBytes = await File(target).length();
     t.receivedBytes = t.totalBytes;
+    unawaited(HapticFeedback.mediumImpact());
     appSnack(
       'اكتمل: ${t.title}',
       icon: Icons.check_circle_rounded,
@@ -1124,15 +1659,13 @@ class AppStore extends ChangeNotifier {
     );
   }
 
-  /* —— التحكم بالمهام —— */
-
   void pause(DownloadTask t) {
     if (t.state == TaskState.queued) {
       t.state = TaskState.paused;
     } else if (t.running) {
       t.pauseRequested = true;
       t.state = TaskState.paused;
-      t.token?.cancel('paused');
+      _cancelAllTokens(t);
     }
     t.speed = 0;
     _save();
@@ -1171,16 +1704,16 @@ class AppStore extends ChangeNotifier {
   void cancelActive(DownloadTask t) {
     t.deleted = true;
     t.pauseRequested = true;
-    t.token?.cancel('deleted');
+    _cancelAllTokens(t);
     tasks.remove(t);
-    unawaited(
-      File(t.partPath).exists().then((e) {
-        if (e)
-          unawaited(
-            File(t.partPath).delete().catchError((_) => File(t.partPath)),
-          );
-      }),
-    );
+    unawaited(() async {
+      final part = File(t.partPath);
+      if (await part.exists()) await part.delete().catchError((_) => part);
+      for (final p in t.parts) {
+        final f = File('${t.partPath}.${p.index}');
+        if (await f.exists()) await f.delete().catchError((_) => f);
+      }
+    }());
     _save();
     notifyListeners();
     _pump();
@@ -1227,12 +1760,48 @@ class AppStore extends ChangeNotifier {
     for (final t in completedTasks) {
       tasks.remove(t);
       final f = File(t.filePath);
-      if (await f.exists()) {
-        await f.delete().catchError((_) => f);
-      }
+      if (await f.exists()) await f.delete().catchError((_) => f);
     }
     _save();
     notifyListeners();
+  }
+
+  Future<bool> renameTask(DownloadTask t, String newName) async {
+    newName = sanitizeName(newName);
+    if (newName.isEmpty) return false;
+    final newPath = await uniquePath(dirPath, newName, t.ext);
+    final old = File(t.filePath);
+    if (await old.exists()) await old.rename(newPath);
+    t.filePath = newPath;
+    t.partPath = '$newPath.part';
+    t.title = newName;
+    _save();
+    notifyListeners();
+    return true;
+  }
+
+  Future<(int, int)> cleanOrphanParts() async {
+    var count = 0, bytes = 0;
+    final owned = <String>{};
+    for (final t in tasks) {
+      owned.add(t.partPath);
+      for (final p in t.parts) {
+        owned.add('${t.partPath}.${p.index}');
+      }
+    }
+    try {
+      await for (final e in Directory(dirPath).list()) {
+        if (e is File &&
+            (e.path.endsWith('.part') ||
+                RegExp(r'\.part\.\d+$').hasMatch(e.path)) &&
+            !owned.contains(e.path)) {
+          bytes += await e.length();
+          await e.delete().catchError((_) => e);
+          count++;
+        }
+      }
+    } catch (_) {}
+    return (count, bytes);
   }
 }
 
@@ -1356,7 +1925,7 @@ class _PulseBarState extends State<PulseBar>
 }
 
 class GradientBar extends StatelessWidget {
-  final double fraction; // -1 = غير معروف
+  final double fraction;
   final List<Color> colors;
   final double height;
   const GradientBar({
@@ -1424,7 +1993,6 @@ class GlowBg extends StatelessWidget {
       ],
     ),
   );
-
   Widget _glow(double s, Color c) => Container(
     width: s,
     height: s,
@@ -1680,7 +2248,42 @@ class SectionTitle extends StatelessWidget {
   );
 }
 
-/* ═══════════════ 6) الجذر + شريط التنقل ═══════════════ */
+class SmartThumb extends StatelessWidget {
+  final DownloadTask task;
+  final int cacheWidth;
+  const SmartThumb({super.key, required this.task, this.cacheWidth = 360});
+  @override
+  Widget build(BuildContext context) {
+    if (!task.isAudio && task.thumbUrl != null) {
+      return Image.network(
+        task.thumbUrl!,
+        fit: BoxFit.cover,
+        cacheWidth: cacheWidth,
+        errorBuilder: (_, __, ___) => _grad(),
+      );
+    }
+    return _grad();
+  }
+
+  Widget _grad() => Container(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        colors: task.isAudio
+            ? [C.violet.withValues(alpha: .5), C.cyan.withValues(alpha: .3)]
+            : [C.primary.withValues(alpha: .4), C.ember.withValues(alpha: .25)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ),
+    ),
+    child: Icon(
+      task.isAudio ? Icons.music_note_rounded : Icons.movie_rounded,
+      color: Colors.white,
+      size: 26,
+    ),
+  );
+}
+
+/* ═══════════════ 6) الجذر + التنقل ═══════════════ */
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -1690,7 +2293,6 @@ class RootShell extends StatefulWidget {
 
 class _RootShellState extends State<RootShell> {
   int index = 0;
-
   @override
   void initState() {
     super.initState();
@@ -1866,7 +2468,7 @@ class _RootShellState extends State<RootShell> {
   }
 }
 
-/* ═══════════════ 7) تبويب الاستكشاف ═══════════════ */
+/* ═══════════════ 7) الاستكشاف ═══════════════ */
 
 class HomeTab extends StatefulWidget {
   const HomeTab({super.key});
@@ -1876,6 +2478,29 @@ class HomeTab extends StatefulWidget {
 
 class _HomeTabState extends State<HomeTab> {
   final searchCtrl = TextEditingController();
+  String? clipUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkClipboard();
+  }
+
+  Future<void> _checkClipboard() async {
+    try {
+      final data = await Clipboard.getData('text/plain');
+      final text = data?.text?.trim() ?? '';
+      final url = RegExp(
+        r'https?://[^\s]+',
+        caseSensitive: false,
+      ).firstMatch(text)?.group(0);
+      if (url != null &&
+          (VideoId.parseVideoId(url) != null || _mediaExt.hasMatch(url)) &&
+          mounted) {
+        setState(() => clipUrl = url);
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -1895,41 +2520,32 @@ class _HomeTabState extends State<HomeTab> {
       );
       return;
     }
-    final id = VideoId.parseVideoId(text);
-    if (id != null) {
-      openYoutubeSheet(context, id);
-      return;
-    }
-    if (RegExp(r'^https?://', caseSensitive: false).hasMatch(text)) {
-      if (store.webController == null) {
-        appSnack(
-          'المتصفح المدمج متاح على أندرويد وiOS فقط — الصق رابط يوتيوب بدلًا من ذلك',
-          icon: Icons.public_off_rounded,
-          color: C.gold,
-        );
-        return;
-      }
-      AppNav.tab.value = 1;
-      unawaited(store.webController!.loadRequest(Uri.parse(text)));
-      appSnack(
-        'فُتح الرابط في المتصفح — شغّل الفيديو ليُكتشف',
-        icon: Icons.public_rounded,
-        color: C.cyan,
-      );
-      return;
-    }
-    searchCtrl.text = text;
-    unawaited(store.runSearch(text));
+    await store.smartHandle(text);
   }
 
   void _submit(String q) {
     q = q.trim();
     if (q.isEmpty) return;
+    final listId = Uri.tryParse(q)?.queryParameters['list'];
+    if (listId != null &&
+        listId.isNotEmpty &&
+        VideoId.parseVideoId(q) == null) {
+      showAppSheet(context, (_) => PlaylistSheet(url: q));
+      return;
+    }
     final id = VideoId.parseVideoId(q);
     if (id != null) {
       openYoutubeSheet(context, id);
     } else {
       unawaited(store.runSearch(q));
+    }
+  }
+
+  Future<void> _refresh() async {
+    if (store.searchQuery != null) {
+      await store.runSearch(store.searchQuery!);
+    } else {
+      await store.loadFeed(store.activeCat, force: true);
     }
   }
 
@@ -1944,43 +2560,52 @@ class _HomeTabState extends State<HomeTab> {
             listenable: store,
             builder: (_, __) {
               final searching = store.searchQuery != null;
-              return CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(child: _header()),
-                  SliverToBoxAdapter(child: _searchField()),
-                  if (!searching) SliverToBoxAdapter(child: _cats()),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: SectionTitle(
-                        searching
-                            ? 'نتائج «${store.searchQuery}» (${store.searchResults.length})'
-                            : '${store.activeCat.emoji} ${store.activeCat.label}',
-                        trailing: searching
-                            ? GestureDetector(
-                                onTap: () {
-                                  searchCtrl.clear();
-                                  store.clearSearch();
-                                },
-                                child: const ChipTag('عودة للرائج ✕', C.cyan),
-                              )
-                            : GestureDetector(
-                                onTap: () => store.loadFeed(
-                                  store.activeCat,
-                                  force: true,
+              return RefreshIndicator(
+                color: C.primary,
+                backgroundColor: C.surfaceHi,
+                onRefresh: _refresh,
+                child: CustomScrollView(
+                  slivers: [
+                    SliverToBoxAdapter(child: _header()),
+                    if (clipUrl != null)
+                      SliverToBoxAdapter(child: _clipBanner()),
+                    SliverToBoxAdapter(child: _searchField()),
+                    if (!searching && store.searchHistory.isNotEmpty)
+                      SliverToBoxAdapter(child: _history()),
+                    if (!searching) SliverToBoxAdapter(child: _cats()),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: SectionTitle(
+                          searching
+                              ? 'نتائج «${store.searchQuery}» (${store.searchResults.length})'
+                              : '${store.activeCat.emoji} ${store.activeCat.label}',
+                          trailing: searching
+                              ? GestureDetector(
+                                  onTap: () {
+                                    searchCtrl.clear();
+                                    store.clearSearch();
+                                  },
+                                  child: const ChipTag('عودة للرائج ✕', C.cyan),
+                                )
+                              : GestureDetector(
+                                  onTap: () => store.loadFeed(
+                                    store.activeCat,
+                                    force: true,
+                                  ),
+                                  child: const Icon(
+                                    Icons.refresh_rounded,
+                                    color: C.dim,
+                                    size: 20,
+                                  ),
                                 ),
-                                child: const Icon(
-                                  Icons.refresh_rounded,
-                                  color: C.dim,
-                                  size: 20,
-                                ),
-                              ),
+                        ),
                       ),
                     ),
-                  ),
-                  _feedSliver(searching),
-                  const SliverToBoxAdapter(child: SizedBox(height: 130)),
-                ],
+                    _feedSliver(searching),
+                    const SliverToBoxAdapter(child: SizedBox(height: 130)),
+                  ],
+                ),
               );
             },
           ),
@@ -1988,6 +2613,126 @@ class _HomeTabState extends State<HomeTab> {
       ],
     );
   }
+
+  Widget _history() => SizedBox(
+    height: 40,
+    child: ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      scrollDirection: Axis.horizontal,
+      children: [
+        GestureDetector(
+          onTap: store.clearHistory,
+          child: Container(
+            margin: const EdgeInsets.only(left: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: C.danger.withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(color: C.danger.withValues(alpha: .35)),
+            ),
+            child: const Icon(
+              Icons.delete_sweep_rounded,
+              color: C.danger,
+              size: 16,
+            ),
+          ),
+        ),
+        for (final h in store.searchHistory)
+          GestureDetector(
+            onTap: () {
+              searchCtrl.text = h;
+              unawaited(store.runSearch(h));
+            },
+            child: Container(
+              margin: const EdgeInsets.only(left: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: C.surfaceHi,
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(color: C.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.history_rounded, color: C.dim, size: 14),
+                  const SizedBox(width: 5),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 140),
+                    child: Text(
+                      h,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: C.dim,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _clipBanner() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            C.violet.withValues(alpha: .22),
+            C.cyan.withValues(alpha: .14),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: C.violet.withValues(alpha: .45)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.content_paste_go_rounded, color: C.cyan, size: 22),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Text(
+              'رابط فيديو في الحافظة — تنزيل فوري؟',
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+            ),
+          ),
+          GestureDetector(
+            onTap: () {
+              final u = clipUrl!;
+              setState(() => clipUrl = null);
+              unawaited(store.smartHandle(u));
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(colors: C.fireGrad),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: const Text(
+                'تنزيل',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed: () => setState(() => clipUrl = null),
+            icon: const Icon(Icons.close_rounded, color: C.dim, size: 18),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _header() => Padding(
     padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
@@ -2079,7 +2824,7 @@ class _HomeTabState extends State<HomeTab> {
         textInputAction: TextInputAction.search,
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         decoration: InputDecoration(
-          hintText: 'ابحث في يوتيوب أو الصق رابط فيديو…',
+          hintText: 'ابحث في يوتيوب أو الصق رابط فيديو / قائمة…',
           hintStyle: const TextStyle(color: C.dim, fontSize: 13),
           prefixIcon: const Icon(Icons.search_rounded, color: C.primary),
           suffixIcon: ValueListenableBuilder<TextEditingValue>(
@@ -2203,6 +2948,8 @@ class _HomeTabState extends State<HomeTab> {
           icon: Icons.search_off_rounded,
           title: 'لا نتائج',
           sub: 'جرّب كلمات مختلفة أو الصق رابط الفيديو مباشرة.',
+          action: null,
+          onAction: null,
         ),
       );
     }
@@ -2227,6 +2974,7 @@ class VideoCard extends StatelessWidget {
   const VideoCard({super.key, required this.video});
   @override
   Widget build(BuildContext context) {
+    final busy = store.quickBusy.contains(video.id);
     return Material(
       color: C.surface,
       borderRadius: BorderRadius.circular(20),
@@ -2253,6 +3001,7 @@ class VideoCard extends StatelessWidget {
                       Image.network(
                         video.thumb,
                         fit: BoxFit.cover,
+                        cacheWidth: 360,
                         loadingBuilder: (_, c, p) =>
                             p == null ? c : const Shimmer(radius: 0),
                         errorBuilder: (_, __, ___) => Container(
@@ -2336,11 +3085,23 @@ class VideoCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                        GradientCircle(
-                          icon: Icons.download_rounded,
-                          size: 28,
-                          onTap: () => openYoutubeSheet(context, video.id),
-                        ),
+                        busy
+                            ? const SizedBox(
+                                width: 28,
+                                height: 28,
+                                child: Padding(
+                                  padding: EdgeInsets.all(4),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                    color: C.primary,
+                                  ),
+                                ),
+                              )
+                            : GradientCircle(
+                                icon: Icons.download_rounded,
+                                size: 28,
+                                onTap: () => store.quickDownload(video.id),
+                              ),
                       ],
                     ),
                   ],
@@ -2354,7 +3115,7 @@ class VideoCard extends StatelessWidget {
   }
 }
 
-/* ═══════════════ 8) ورقة جودات يوتيوب ═══════════════ */
+/* ═══════════════ 8) ورقة الجودات + قائمة التشغيل ═══════════════ */
 
 void openYoutubeSheet(BuildContext context, String videoId) {
   showAppSheet(context, (_) => QualitySheet(videoId: videoId));
@@ -2369,7 +3130,6 @@ class QualitySheet extends StatefulWidget {
 
 class _QualitySheetState extends State<QualitySheet> {
   late Future<YtBundle> future = store.bundle(widget.videoId);
-
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<YtBundle>(
@@ -2387,10 +3147,6 @@ class _QualitySheetState extends State<QualitySheet> {
                 ],
               ),
               SizedBox(height: 16),
-              Shimmer(height: 58),
-              SizedBox(height: 10),
-              Shimmer(height: 58),
-              SizedBox(height: 10),
               Shimmer(height: 58),
               SizedBox(height: 10),
               Shimmer(height: 58),
@@ -2424,6 +3180,7 @@ class _QualitySheetState extends State<QualitySheet> {
                         Image.network(
                           v.thumbnails.highResUrl,
                           fit: BoxFit.cover,
+                          cacheWidth: 360,
                           errorBuilder: (_, __, ___) =>
                               Container(color: C.surfaceHi),
                         ),
@@ -2471,39 +3228,43 @@ class _QualitySheetState extends State<QualitySheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton.icon(
-                onPressed: () {
-                  if (store.webController == null) {
-                    appSnack(
-                      'المتصفح المدمج متاح على أندرويد وiOS فقط',
-                      icon: Icons.public_off_rounded,
-                      color: C.gold,
-                    );
-                    return;
-                  }
-                  Navigator.pop(context);
-                  AppNav.tab.value = 1;
-                  unawaited(
-                    store.webController!.loadRequest(
-                      Uri.parse('https://m.youtube.com/watch?v=${v.id.value}'),
+            const SizedBox(height: 12),
+            GestureDetector(
+              onTap: () {
+                Navigator.pop(context);
+                store.quickDownload(v.id.value);
+              },
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: C.fireGrad),
+                  borderRadius: BorderRadius.circular(15),
+                  boxShadow: [
+                    BoxShadow(
+                      color: C.primary.withValues(alpha: .4),
+                      blurRadius: 16,
                     ),
-                  );
-                },
-                icon: const Icon(Icons.public_rounded, size: 16, color: C.cyan),
-                label: const Text(
-                  'مشاهدة في المتصفح',
-                  style: TextStyle(
-                    color: C.cyan,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  ],
+                ),
+                child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(Icons.bolt_rounded, color: Colors.white, size: 20),
+                    SizedBox(width: 8),
+                    Text(
+                      'تنزيل سريع بأفضل جودة',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            const SectionTitle('فيديو + صوت (ملف واحد)'),
+            const SectionTitle('أو اختر الجودة بنفسك'),
             if (b.muxed.isEmpty)
               const Text(
                 'لا تتوفر جودات مدمجة لهذا الفيديو.',
@@ -2618,7 +3379,239 @@ class _QualityTile extends StatelessWidget {
   );
 }
 
-/* ═══════════════ 9) المتصفح + الشمّ التلقائي ═══════════════ */
+class PlaylistSheet extends StatefulWidget {
+  final String url;
+  const PlaylistSheet({super.key, required this.url});
+  @override
+  State<PlaylistSheet> createState() => _PlaylistSheetState();
+}
+
+class _PlaylistSheetState extends State<PlaylistSheet> {
+  late Future<List<FeedVideo>> future;
+  final selected = <String>{};
+  bool downloading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    future = store.playlistVideos(widget.url);
+    unawaited(_loadSel());
+  }
+
+  Future<void> _loadSel() async {
+    try {
+      final v = await future;
+      if (mounted) setState(() => selected.addAll(v.map((e) => e.id)));
+    } catch (_) {}
+  }
+
+  void _retry() {
+    setState(() {
+      future = store.playlistVideos(widget.url);
+    });
+    unawaited(_loadSel());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<FeedVideo>>(
+      future: future,
+      builder: (_, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Shimmer(height: 24, width: 220),
+              SizedBox(height: 14),
+              Shimmer(height: 56),
+              SizedBox(height: 10),
+              Shimmer(height: 56),
+              SizedBox(height: 10),
+              Shimmer(height: 56),
+            ],
+          );
+        }
+        if (snap.hasError) {
+          return ErrorPane(msg: friendlyError(snap.error!), onRetry: _retry);
+        }
+        final vids = snap.data!;
+        if (vids.isEmpty) {
+          return const EmptyState(
+            icon: Icons.playlist_remove_rounded,
+            title: 'قائمة فارغة',
+            sub: 'لم يُعثر على فيديوهات في هذه القائمة.',
+            action: null,
+            onAction: null,
+          );
+        }
+        final allSelected = selected.length == vids.length;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.playlist_play_rounded,
+                  color: C.violet,
+                  size: 24,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'قائمة التشغيل (${vids.length})',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() {
+                    if (allSelected) {
+                      selected.clear();
+                    } else {
+                      selected.addAll(vids.map((e) => e.id));
+                    }
+                  }),
+                  child: ChipTag(
+                    allSelected ? 'إلغاء الكل' : 'تحديد الكل',
+                    C.cyan,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            for (final v in vids)
+              GestureDetector(
+                onTap: () => setState(() {
+                  if (selected.contains(v.id)) {
+                    selected.remove(v.id);
+                  } else {
+                    selected.add(v.id);
+                  }
+                }),
+                child: Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: C.surfaceHi,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: selected.contains(v.id)
+                          ? C.primary.withValues(alpha: .5)
+                          : C.line,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        selected.contains(v.id)
+                            ? Icons.check_circle_rounded
+                            : Icons.circle_outlined,
+                        color: selected.contains(v.id) ? C.primary : C.dim,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: SizedBox(
+                          width: 64,
+                          height: 40,
+                          child: Image.network(
+                            v.thumb,
+                            fit: BoxFit.cover,
+                            cacheWidth: 160,
+                            errorBuilder: (_, __, ___) =>
+                                Container(color: C.surface),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          v.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        fmtDur(v.duration),
+                        style: const TextStyle(color: C.dim, fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 8),
+            GestureDetector(
+              onTap: downloading || selected.isEmpty
+                  ? null
+                  : () async {
+                      setState(() => downloading = true);
+                      final chosen = vids
+                          .where((v) => selected.contains(v.id))
+                          .toList();
+                      await store.downloadPlaylistVideos(chosen);
+                      if (mounted) Navigator.pop(context);
+                    },
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(colors: C.fireGrad),
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: C.primary.withValues(alpha: .4),
+                      blurRadius: 16,
+                    ),
+                  ],
+                ),
+                child: downloading
+                    ? const Center(
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(
+                            Icons.download_rounded,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'تنزيل المحدد (${selected.length})',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14.5,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/* ═══════════════ 9) المتصفح + الشمّ ═══════════════ */
 
 const _snifferJs = r'''
 (function(){
@@ -2644,9 +3637,22 @@ const _snifferJs = r'''
     try {
       performance.getEntriesByType('resource').forEach(function(e){ report(e.name, 'net'); });
       document.querySelectorAll('video, source').forEach(function(v){
-        if (v.src) report(v.src, 'tag');
-        if (v.currentSrc) report(v.currentSrc, 'tag');
+        if (v.src) report(v.src, 'tag'); if (v.currentSrc) report(v.currentSrc, 'tag');
       });
+      document.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"],meta[property="twitter:player:stream"],meta[name="twitter:player:stream"]').forEach(function(m){
+        var c = m.getAttribute('content'); if (c) report(c, 'meta');
+      });
+      document.querySelectorAll('script[type="application/ld+json"]').forEach(function(s){
+        try { var j = JSON.parse(s.textContent || '{}'); var arr = Array.isArray(j) ? j : [j];
+          arr.forEach(function(o){ if (o && o['@type'] === 'VideoObject') {
+            if (o.contentUrl) report(o.contentUrl, 'ld'); if (o.embedUrl) report(o.embedUrl, 'ld'); } });
+        } catch(e){}
+      });
+      var links = document.querySelectorAll('a[href]');
+      for (var i = 0; i < Math.min(links.length, 200); i++) {
+        var h = links[i].getAttribute('href');
+        if (h && /\.(mp4|m3u8|webm|mov|m4v)(\?|#|$)/i.test(h)) report(h, 'link');
+      }
     } catch(e){}
   }
   setInterval(scan, 1500); scan();
@@ -2731,6 +3737,18 @@ class _BrowserTabState extends State<BrowserTab> {
       Icons.live_tv_rounded,
       [Color(0xFF9146FF), Color(0xFF5C2EB8)],
     ),
+    (
+      'ريديت',
+      'https://www.reddit.com',
+      Icons.forum_rounded,
+      [Color(0xFFFF4500), Color(0xFFB33000)],
+    ),
+    (
+      'أوكي',
+      'https://ok.ru',
+      Icons.group_rounded,
+      [Color(0xFFEE8208), Color(0xFFB35F00)],
+    ),
   ];
 
   @override
@@ -2741,7 +3759,7 @@ class _BrowserTabState extends State<BrowserTab> {
         ctrl = WebViewController()
           ..setJavaScriptMode(JavaScriptMode.unrestricted)
           ..setBackgroundColor(C.bg)
-          ..setUserAgent(kUA)
+          ..setUserAgent(kMobileUA)
           ..addJavaScriptChannel('LaqtaSniffer', onMessageReceived: _onSniff)
           ..setNavigationDelegate(
             NavigationDelegate(
@@ -2759,28 +3777,31 @@ class _BrowserTabState extends State<BrowserTab> {
               },
               onUrlChange: (c) {
                 final u = c.url ?? '';
-                if (mounted) {
+                if (mounted)
                   setState(() {
                     currentUrl = u;
                     ytId = VideoId.parseVideoId(u);
                     urlCtrl.text = u;
                   });
-                }
               },
               onPageFinished: (u) {
                 unawaited(ctrl?.runJavaScript(_snifferJs) ?? Future.value());
                 if (mounted) setState(() => progress = 100);
               },
               onWebResourceError: (e) {
-                if (e.isForMainFrame == true && mounted) {
+                if (e.isForMainFrame == true && mounted)
                   setState(
                     () => frameError = 'تعذر تحميل الصفحة (${e.errorCode})',
                   );
-                }
               },
             ),
           );
         store.webController = ctrl;
+        if (store.pendingBrowserUrl != null) {
+          final u = store.pendingBrowserUrl!;
+          store.pendingBrowserUrl = null;
+          unawaited(ctrl!.loadRequest(Uri.parse(u)));
+        }
       } catch (_) {
         ctrl = null;
       }
@@ -2796,8 +3817,7 @@ class _BrowserTabState extends State<BrowserTab> {
         j['page'] ?? '',
       );
       if (d.url.isEmpty) return;
-      if (d.kind == 'YT' && ytId != null)
-        return; // يوتيوب يُعالج عبر المسار المخصص
+      if (d.kind == 'YT' && ytId != null) return;
       if (detections.any((x) => x.url == d.url)) return;
       setState(() {
         detections.insert(0, d);
@@ -2809,25 +3829,14 @@ class _BrowserTabState extends State<BrowserTab> {
   void _load(String input) {
     var u = input.trim();
     if (u.isEmpty) return;
-    final id = VideoId.parseVideoId(u);
     if (!supported) {
-      if (id != null) {
-        openYoutubeSheet(context, id);
-      } else {
-        appSnack(
-          'المتصفح المدمج متاح على أندرويد وiOS فقط — الصق رابط يوتيوب',
-          icon: Icons.public_off_rounded,
-          color: C.gold,
-        );
-      }
+      unawaited(store.smartHandle(u));
       return;
     }
     if (!RegExp(r'^https?://', caseSensitive: false).hasMatch(u)) {
-      if (u.contains('.') && !u.contains(' ')) {
-        u = 'https://$u';
-      } else {
-        u = 'https://www.google.com/search?q=${Uri.encodeComponent(u)}';
-      }
+      u = (u.contains('.') && !u.contains(' '))
+          ? 'https://$u'
+          : 'https://www.google.com/search?q=${Uri.encodeComponent(u)}';
     }
     setState(() {
       currentUrl = u;
@@ -2839,6 +3848,18 @@ class _BrowserTabState extends State<BrowserTab> {
   List<Detected> get _displayDetections {
     final hasHls = detections.any((d) => d.kind == 'HLS');
     return detections.where((d) => !(hasHls && d.kind == 'TS')).toList();
+  }
+
+  Detected? get _bestDetection {
+    final list = _displayDetections;
+    if (list.isEmpty) return null;
+    for (final d in list) {
+      if (d.kind == 'MP4' || d.kind == 'WEBM' || d.kind == 'M4A') return d;
+    }
+    for (final d in list) {
+      if (d.kind == 'HLS') return d;
+    }
+    return list.first;
   }
 
   @override
@@ -3004,44 +4025,85 @@ class _BrowserTabState extends State<BrowserTab> {
   Widget _detectPill(List<Detected> list) {
     final isYt = ytId != null;
     if (!isYt && list.isEmpty) return const SizedBox.shrink();
-    return GestureDetector(
-      onTap: () {
-        if (isYt) {
-          openYoutubeSheet(context, ytId!);
-        } else {
-          showAppSheet(context, (_) => DetectionsSheet(items: list));
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: isYt ? C.fireGrad : C.neonGrad),
-          borderRadius: BorderRadius.circular(99),
-          boxShadow: [
-            BoxShadow(
-              color: (isYt ? C.primary : C.violet).withValues(alpha: .5),
-              blurRadius: 22,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.video_file_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 8),
-            Text(
-              isYt
-                  ? 'تنزيل فيديو يوتيوب'
-                  : 'اكتُشف ${list.length} فيديو — تنزيل',
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w900,
-                fontSize: 13.5,
+    final busy = isYt && store.quickBusy.contains(ytId);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: isYt ? C.fireGrad : C.neonGrad),
+        borderRadius: BorderRadius.circular(99),
+        boxShadow: [
+          BoxShadow(
+            color: (isYt ? C.primary : C.violet).withValues(alpha: .5),
+            blurRadius: 22,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            onTap: busy
+                ? null
+                : () {
+                    if (isYt) {
+                      store.quickDownload(ytId!);
+                    } else {
+                      final best = _bestDetection;
+                      if (best != null) store.quickSniffDownload(best);
+                    }
+                  },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(
+                          Icons.bolt_rounded,
+                          color: Colors.white,
+                          size: 20,
+                        ),
+                  const SizedBox(width: 7),
+                  Text(
+                    isYt ? 'تنزيل سريع' : 'تنزيل أسرع فيديو (${list.length})',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
+          ),
+          if (!isYt)
+            GestureDetector(
+              onTap: () =>
+                  showAppSheet(context, (_) => DetectionsSheet(items: list)),
+              child: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: .2),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.list_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -3060,7 +4122,7 @@ class _BrowserTabState extends State<BrowserTab> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'شغّل أي فيديو داخل الصفحة وسيظهر زر التنزيل تلقائيًا — يوتيوب، فيسبوك، تيك توك وأكثر.',
+              'شغّل أي فيديو داخل الصفحة وسيظهر زر التنزيل تلقائيًا — يدعم يوتيوب، فيسبوك، تيك توك وأكثر.',
               style: TextStyle(color: C.dim, fontSize: 13, height: 1.8),
             ),
             const SizedBox(height: 20),
@@ -3132,7 +4194,7 @@ class _BrowserTabState extends State<BrowserTab> {
                   SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'نصيحة: الصق رابط يوتيوب في شريط العنوان وسيظهر زر التنزيل فورًا مع كل الجودات.',
+                      'نصيحة: الصق رابط أي فيديو في شريط العنوان وسيبدأ التنزيل أو يفتح المتصفح.',
                       style: TextStyle(color: C.dim, fontSize: 12, height: 1.7),
                     ),
                   ),
@@ -3182,7 +4244,7 @@ class _BrowserTabState extends State<BrowserTab> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'تصفّح المواقع واكتشاف الفيديوهات تلقائيًا متاح على أندرويد وiOS.\nعلى هذا النظام: الصق رابط يوتيوب هنا أو استخدم تبويب الاستكشاف — التنزيل يعمل بالكامل.',
+                    'تصفّح المواقع واكتشاف الفيديوهات متاح على أندرويد وiOS.\nعلى هذا النظام: الصق أي رابط فيديو هنا — التنزيل يعمل بالكامل وبسرعة.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: C.dim, fontSize: 13, height: 1.9),
                   ),
@@ -3198,7 +4260,7 @@ class _BrowserTabState extends State<BrowserTab> {
                       onSubmitted: _load,
                       style: const TextStyle(fontSize: 13),
                       decoration: const InputDecoration(
-                        hintText: 'الصق رابط يوتيوب أو فيديو…',
+                        hintText: 'الصق رابط يوتيوب أو فيديو مباشر…',
                         hintStyle: TextStyle(color: C.dim, fontSize: 12.5),
                         prefixIcon: Icon(Icons.link_rounded, color: C.cyan),
                         border: InputBorder.none,
@@ -3243,11 +4305,9 @@ class _BrowserTabState extends State<BrowserTab> {
   );
 }
 
-/* ورقة الروابط المكتشفة */
 class DetectionsSheet extends StatelessWidget {
   final List<Detected> items;
   const DetectionsSheet({super.key, required this.items});
-
   Color _kindColor(String k) => switch (k) {
     'HLS' => C.gold,
     'DASH' => C.danger,
@@ -3255,7 +4315,6 @@ class DetectionsSheet extends StatelessWidget {
     'M4A' => C.violet,
     _ => C.cyan,
   };
-
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -3298,11 +4357,6 @@ class DetectionsSheet extends StatelessWidget {
                             ),
                           );
                         } else {
-                          final ext = d.kind == 'TS'
-                              ? 'ts'
-                              : (d.kind == 'WEBM'
-                                    ? 'webm'
-                                    : (d.kind == 'M4A' ? 'm4a' : 'mp4'));
                           unawaited(
                             store.enqueueDirect(
                               title: d.title.isEmpty
@@ -3310,7 +4364,7 @@ class DetectionsSheet extends StatelessWidget {
                                   : d.title,
                               url: d.url,
                               pageUrl: d.page,
-                              ext: ext,
+                              ext: extForKind(d.kind),
                             ),
                           );
                         }
@@ -3372,7 +4426,6 @@ class DetectionsSheet extends StatelessWidget {
   }
 }
 
-/* ورقة تدفق HLS: جودات → تأكيد */
 class HlsFlowSheet extends StatefulWidget {
   final String url, title;
   final String? pageUrl;
@@ -3390,7 +4443,6 @@ class _HlsFlowSheetState extends State<HlsFlowSheet> {
   late String target = widget.url;
   late String quality = 'HLS';
   late Future<HlsInfo> future = store.resolveHls(target, widget.pageUrl);
-
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<HlsInfo>(
@@ -3457,13 +4509,17 @@ class _HlsFlowSheetState extends State<HlsFlowSheet> {
             icon: Icons.lock_rounded,
             title: 'محتوى محمي',
             sub: 'هذا البث مشفّر (DRM/AES) ولا يمكن تنزيله.',
+            action: null,
+            onAction: null,
           );
         }
         if (info.live) {
           return const EmptyState(
             icon: Icons.sensors_rounded,
             title: 'بث مباشر',
-            sub: 'التنزيل متاح للفيديوهات المسجلة فقط، وليس البث المباشر.',
+            sub: 'التنزيل متاح للفيديوهات المسجلة فقط.',
+            action: null,
+            onAction: null,
           );
         }
         return Column(
@@ -3488,7 +4544,7 @@ class _HlsFlowSheetState extends State<HlsFlowSheet> {
             ),
             const SizedBox(height: 10),
             const Text(
-              'ستُ نزّل المقاطع وتُدمج تلقائيًا في ملف واحد قابل للتشغيل من المكتبة.',
+              'ستُ نزّل المقاطع وتُدمج تلقائيًا في ملف واحد قابل للتشغيل.',
               style: TextStyle(color: C.dim, fontSize: 12.5, height: 1.8),
             ),
             const SizedBox(height: 16),
@@ -3541,11 +4597,10 @@ class _HlsFlowSheetState extends State<HlsFlowSheet> {
   }
 }
 
-/* ═══════════════ 10) تبويب التنزيلات ═══════════════ */
+/* ═══════════════ 10) التنزيلات ═══════════════ */
 
 class DownloadsTab extends StatelessWidget {
   const DownloadsTab({super.key});
-
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -3562,7 +4617,7 @@ class DownloadsTab extends StatelessWidget {
                 return EmptyState(
                   icon: Icons.download_for_offline_rounded,
                   title: 'لا تنزيلات بعد',
-                  sub: 'ابحث في الاستكشاف أو تصفّح أي موقع، ثم اضغط زر التنزيل وستجد كل شيء هنا.',
+                  sub: 'ابحث أو تصفّح أو الصق رابطًا، ثم اضغط تنزيل وستجد كل شيء هنا.',
                   action: 'استكشف الفيديوهات',
                   onAction: () => AppNav.tab.value = 0,
                 );
@@ -3657,15 +4712,16 @@ class DownloadsTab extends StatelessWidget {
 class TaskCard extends StatelessWidget {
   final DownloadTask task;
   const TaskCard({super.key, required this.task});
-
   (String, Color) get _stateInfo => switch (task.state) {
     TaskState.queued => ('بالانتظار', C.cyan),
-    TaskState.downloading => ('جارٍ التنزيل', C.primary),
+    TaskState.downloading => (
+      task.multi ? 'تنزيل متوازٍ ⚡' : 'جارٍ التنزيل',
+      C.primary,
+    ),
     TaskState.paused => ('متوقف', C.gold),
     TaskState.completed => ('مكتمل', C.mint),
     TaskState.failed => ('فشل', C.danger),
   };
-
   @override
   Widget build(BuildContext context) {
     final t = task;
@@ -3673,191 +4729,182 @@ class TaskCard extends StatelessWidget {
     final stats = t.isHls
         ? 'المقطع ${t.segIndex}/${t.segCount} • ${fmtBytes(t.receivedBytes)}'
         : '${fmtBytes(t.receivedBytes)}${t.totalBytes > 0 ? ' / ${fmtBytes(t.totalBytes)}' : ''}';
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: C.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: t.running ? C.primary.withValues(alpha: .35) : C.line,
+    return RepaintBoundary(
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: C.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: t.running ? C.primary.withValues(alpha: .35) : C.line,
+          ),
+          boxShadow: t.running
+              ? [
+                  BoxShadow(
+                    color: C.primary.withValues(alpha: .12),
+                    blurRadius: 16,
+                  ),
+                ]
+              : null,
         ),
-        boxShadow: t.running
-            ? [
-                BoxShadow(
-                  color: C.primary.withValues(alpha: .12),
-                  blurRadius: 16,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: SizedBox(
+                    width: 50,
+                    height: 50,
+                    child: SmartThumb(task: t, cacheWidth: 120),
+                  ),
                 ),
-              ]
-            : null,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(13),
-                child: SizedBox(
-                  width: 50,
-                  height: 50,
-                  child: t.thumbUrl != null
-                      ? Image.network(
-                          t.thumbUrl!,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => _thumbFallback(),
-                        )
-                      : _thumbFallback(),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        t.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          ChipTag(t.quality, C.violet),
+                          ChipTag(label, color),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (t.done) ...[
+                  GradientCircle(
+                    icon: Icons.play_arrow_rounded,
+                    colors: C.mintGrad,
+                    size: 36,
+                    onTap: () => openPlayer(
+                      path: t.filePath,
+                      title: t.title,
+                      audio: t.isAudio,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  _ghostBtn(
+                    Icons.open_in_new_rounded,
+                    C.cyan,
+                    () => openExternal(t.filePath),
+                  ),
+                  const SizedBox(width: 6),
+                  _ghostBtn(
+                    Icons.delete_outline_rounded,
+                    C.danger,
+                    () => store.deleteWithUndo(t),
+                  ),
+                ] else if (t.state == TaskState.failed) ...[
+                  _ghostBtn(
+                    Icons.refresh_rounded,
+                    C.cyan,
+                    () => store.retry(t),
+                  ),
+                  const SizedBox(width: 6),
+                  _ghostBtn(
+                    Icons.close_rounded,
+                    C.danger,
+                    () => store.cancelActive(t),
+                  ),
+                ] else ...[
+                  GradientCircle(
+                    icon: t.running || t.state == TaskState.queued
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    colors: t.running || t.state == TaskState.queued
+                        ? [C.gold, C.ember]
+                        : C.mintGrad,
+                    size: 36,
+                    onTap: () => t.running || t.state == TaskState.queued
+                        ? store.pause(t)
+                        : store.resume(t),
+                  ),
+                  const SizedBox(width: 6),
+                  _ghostBtn(
+                    Icons.close_rounded,
+                    C.danger,
+                    () => store.cancelActive(t),
+                  ),
+                ],
+              ],
+            ),
+            if (!t.done) ...[
+              const SizedBox(height: 11),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: GradientBar(
+                  fraction: t.state == TaskState.failed ? 0 : t.fraction,
+                  colors: t.state == TaskState.paused
+                      ? [C.gold, C.ember]
+                      : (t.state == TaskState.failed
+                            ? [C.danger, C.danger]
+                            : C.fireGrad),
                 ),
               ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              const SizedBox(height: 7),
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Row(
                   children: [
                     Text(
-                      t.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 13.5,
+                      stats,
+                      style: const TextStyle(color: C.dim, fontSize: 11),
+                    ),
+                    const Spacer(),
+                    if (t.running) ...[
+                      Text(
+                        fmtSpeed(t.speed),
+                        style: const TextStyle(
+                          color: C.mint,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 5),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        ChipTag(t.quality, C.violet),
-                        ChipTag(label, color),
+                      if (!t.isHls && t.etaBytes > 0) ...[
+                        const Text(
+                          '  •  ',
+                          style: TextStyle(color: C.dim, fontSize: 11),
+                        ),
+                        Text(
+                          fmtEta(t.speed, t.etaBytes),
+                          style: const TextStyle(color: C.dim, fontSize: 11),
+                        ),
                       ],
-                    ),
+                    ] else if (t.state == TaskState.failed && t.error != null)
+                      Flexible(
+                        child: Text(
+                          t.error!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: C.danger, fontSize: 11),
+                        ),
+                      ),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              if (t.done) ...[
-                GradientCircle(
-                  icon: Icons.play_arrow_rounded,
-                  colors: C.mintGrad,
-                  size: 36,
-                  onTap: () => openPlayer(
-                    path: t.filePath,
-                    title: t.title,
-                    audio: t.isAudio,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                _ghostBtn(
-                  Icons.delete_outline_rounded,
-                  C.danger,
-                  () => store.deleteWithUndo(t),
-                ),
-              ] else if (t.state == TaskState.failed) ...[
-                _ghostBtn(Icons.refresh_rounded, C.cyan, () => store.retry(t)),
-                const SizedBox(width: 6),
-                _ghostBtn(
-                  Icons.close_rounded,
-                  C.danger,
-                  () => store.cancelActive(t),
-                ),
-              ] else ...[
-                GradientCircle(
-                  icon: t.running || t.state == TaskState.queued
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
-                  colors: t.running || t.state == TaskState.queued
-                      ? [C.gold, C.ember]
-                      : C.mintGrad,
-                  size: 36,
-                  onTap: () => t.running || t.state == TaskState.queued
-                      ? store.pause(t)
-                      : store.resume(t),
-                ),
-                const SizedBox(width: 6),
-                _ghostBtn(
-                  Icons.close_rounded,
-                  C.danger,
-                  () => store.cancelActive(t),
-                ),
-              ],
             ],
-          ),
-          if (!t.done) ...[
-            const SizedBox(height: 11),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: GradientBar(
-                fraction: t.state == TaskState.failed ? 0 : t.fraction,
-                colors: t.state == TaskState.paused
-                    ? [C.gold, C.ember]
-                    : (t.state == TaskState.failed
-                          ? [C.danger, C.danger]
-                          : C.fireGrad),
-              ),
-            ),
-            const SizedBox(height: 7),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Row(
-                children: [
-                  Text(
-                    stats,
-                    style: const TextStyle(color: C.dim, fontSize: 11),
-                  ),
-                  const Spacer(),
-                  if (t.running) ...[
-                    Text(
-                      fmtSpeed(t.speed),
-                      style: const TextStyle(
-                        color: C.mint,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (!t.isHls && t.etaBytes > 0) ...[
-                      const Text(
-                        '  •  ',
-                        style: TextStyle(color: C.dim, fontSize: 11),
-                      ),
-                      Text(
-                        fmtEta(t.speed, t.etaBytes),
-                        style: const TextStyle(color: C.dim, fontSize: 11),
-                      ),
-                    ],
-                  ] else if (t.state == TaskState.failed && t.error != null)
-                    Flexible(
-                      child: Text(
-                        t.error!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: C.danger, fontSize: 11),
-                      ),
-                    ),
-                ],
-              ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }
-
-  Widget _thumbFallback() => Container(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        colors: task.isAudio
-            ? [C.violet.withValues(alpha: .4), C.cyan.withValues(alpha: .25)]
-            : [C.primary.withValues(alpha: .35), C.ember.withValues(alpha: .2)],
-      ),
-    ),
-    child: Icon(
-      task.isAudio ? Icons.graphic_eq_rounded : Icons.movie_rounded,
-      color: Colors.white,
-      size: 22,
-    ),
-  );
 
   Widget _ghostBtn(IconData i, Color c, VoidCallback onTap) => GestureDetector(
     onTap: onTap,
@@ -3885,7 +4932,7 @@ class LibraryTab extends StatefulWidget {
 class _LibraryTabState extends State<LibraryTab> {
   bool grid = true;
   String filter = '';
-  int sort = 0; // 0 الأحدث 1 الاسم 2 الحجم
+  int sort = 0;
 
   List<DownloadTask> _items() {
     final list = store.completedTasks
@@ -3936,8 +4983,25 @@ class _LibraryTabState extends State<LibraryTab> {
             openPlayer(path: t.filePath, title: t.title, audio: t.isAudio);
           }),
           _sheetAction(
+            Icons.drive_file_rename_outline_rounded,
+            C.gold,
+            'إعادة تسمية',
+            () async {
+              Navigator.pop(c);
+              final name = await renameDialog(context, t.title);
+              if (name != null && name.isNotEmpty) {
+                final ok = await store.renameTask(t, name);
+                appSnack(
+                  ok ? 'أُعيدت التسمية' : 'تعذرت إعادة التسمية',
+                  icon: ok ? Icons.check_circle_rounded : Icons.error_rounded,
+                  color: ok ? C.mint : C.danger,
+                );
+              }
+            },
+          ),
+          _sheetAction(
             Icons.folder_open_rounded,
-            C.cyan,
+            C.violet,
             'فتح بمشغل خارجي',
             () {
               Navigator.pop(c);
@@ -4110,6 +5174,8 @@ class _LibraryTabState extends State<LibraryTab> {
                             icon: Icons.search_off_rounded,
                             title: 'لا مطابقة',
                             sub: 'غيّر كلمة البحث في المكتبة.',
+                            action: null,
+                            onAction: null,
                           )
                         : grid
                         ? _gridView(items)
@@ -4179,14 +5245,7 @@ class _LibraryTabState extends State<LibraryTab> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (t.thumbUrl != null && !t.isAudio)
-                              Image.network(
-                                t.thumbUrl!,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => _libThumb(t),
-                              )
-                            else
-                              _libThumb(t),
+                            SmartThumb(task: t, cacheWidth: 360),
                             Positioned(
                               top: 6,
                               left: 6,
@@ -4296,13 +5355,7 @@ class _LibraryTabState extends State<LibraryTab> {
                         child: SizedBox(
                           width: 86,
                           height: 52,
-                          child: t.thumbUrl != null && !t.isAudio
-                              ? Image.network(
-                                  t.thumbUrl!,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => _libThumb(t),
-                                )
-                              : _libThumb(t),
+                          child: SmartThumb(task: t, cacheWidth: 200),
                         ),
                       ),
                       const SizedBox(width: 11),
@@ -4349,23 +5402,6 @@ class _LibraryTabState extends State<LibraryTab> {
         ),
       );
     },
-  );
-
-  Widget _libThumb(DownloadTask t) => Container(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        colors: t.isAudio
-            ? [C.violet.withValues(alpha: .5), C.cyan.withValues(alpha: .3)]
-            : [C.primary.withValues(alpha: .4), C.ember.withValues(alpha: .25)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ),
-    ),
-    child: Icon(
-      t.isAudio ? Icons.music_note_rounded : Icons.movie_rounded,
-      color: Colors.white,
-      size: 26,
-    ),
   );
 }
 
@@ -4492,7 +5528,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         ? AudioVisual(
                             title: widget.title,
                             playing: v?.isPlaying ?? false,
-                          ) // ✔ فحص null
+                          )
                         : AspectRatio(
                             aspectRatio: v.aspectRatio,
                             child: VideoPlayer(ctrl!),
@@ -4549,6 +5585,14 @@ class _PlayerPageState extends State<PlayerPage> {
                 ),
               ),
             ),
+            if (widget.path != null)
+              IconButton(
+                onPressed: () => openExternal(widget.path!),
+                icon: const Icon(
+                  Icons.open_in_new_rounded,
+                  color: Colors.white,
+                ),
+              ),
             if (isAudio) const ChipTag('صوت', C.violet),
           ],
         ),
@@ -4848,7 +5892,6 @@ class _PlayerPageState extends State<PlayerPage> {
   );
 }
 
-/* تصور صوتي متحرك للملفات الصوتية */
 class AudioVisual extends StatefulWidget {
   final String title;
   final bool playing;
@@ -4958,7 +6001,137 @@ class _AudioVisualState extends State<AudioVisual>
   }
 }
 
-/* ═══════════════ 13) الإعدادات ═══════════════ */
+/* ═══════════════ 13) الإحصائيات + الإعدادات ═══════════════ */
+
+class StatsSheet extends StatelessWidget {
+  const StatsSheet({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      builder: (_, __) {
+        final all = store.tasks;
+        final done = store.completedTasks;
+        final videos = done.where((t) => !t.isAudio).length;
+        final audio = done.where((t) => t.isAudio).length;
+        final totalBytes = done.fold<int>(
+          0,
+          (s, t) => s + math.max(0, t.totalBytes),
+        );
+        final now = DateTime.now();
+        final today = done.where((t) {
+          final d = t.completedAt ?? t.createdAt;
+          return d.year == now.year && d.month == now.month && d.day == now.day;
+        }).length;
+        final active = store.activeTasks.length;
+        final failed = all.where((t) => t.state == TaskState.failed).length;
+        Widget tile(IconData i, Color c, String label, String value) =>
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: C.surfaceHi,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: C.line),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(i, color: c, size: 22),
+                    const SizedBox(height: 8),
+                    Text(
+                      value,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    Text(
+                      label,
+                      style: const TextStyle(color: C.dim, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            );
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.insights_rounded, color: C.mint, size: 24),
+                SizedBox(width: 8),
+                Text(
+                  'الإحصائيات',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                tile(
+                  Icons.check_circle_rounded,
+                  C.mint,
+                  'مكتمل',
+                  '${done.length}',
+                ),
+                const SizedBox(width: 10),
+                tile(
+                  Icons.storage_rounded,
+                  C.cyan,
+                  'الحجم الكلي',
+                  fmtBytes(totalBytes),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                tile(Icons.videocam_rounded, C.primary, 'فيديو', '$videos'),
+                const SizedBox(width: 10),
+                tile(Icons.graphic_eq_rounded, C.violet, 'صوت', '$audio'),
+              ],
+            ),
+            Row(
+              children: [
+                tile(Icons.today_rounded, C.gold, 'اليوم', '$today'),
+                const SizedBox(width: 10),
+                tile(Icons.downloading_rounded, C.ember, 'نشط الآن', '$active'),
+              ],
+            ),
+            if (failed > 0)
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: C.danger.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: C.danger.withValues(alpha: .35)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      color: C.danger,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '$failed تنزيل فاشل — يمكن إعادة محاولته من تبويب التنزيلات',
+                        style: const TextStyle(color: C.danger, fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 class SettingsSheet extends StatelessWidget {
   const SettingsSheet({super.key});
@@ -5004,13 +6177,78 @@ class SettingsSheet extends StatelessWidget {
                       ),
                     ),
                     Text(
-                      'الإصدار $kVersion — مدير تنزيلات الفيديو',
+                      'الإصدار $kVersion — أسرع · أسهل · كل المواقع',
                       style: TextStyle(color: C.dim, fontSize: 11.5),
                     ),
                   ],
                 ),
               ),
+              GestureDetector(
+                onTap: () {
+                  Navigator.pop(context);
+                  final ctx = AppNav.nav.currentContext;
+                  if (ctx != null) showAppSheet(ctx, (_) => const StatsSheet());
+                },
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: C.surfaceHi,
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(color: C.mint.withValues(alpha: .4)),
+                  ),
+                  child: const Icon(
+                    Icons.insights_rounded,
+                    color: C.mint,
+                    size: 20,
+                  ),
+                ),
+              ),
             ],
+          ),
+          const SectionTitle('جودة التنزيل السريع'),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'best', label: Text('أعلى جودة')),
+              ButtonSegment(value: 'balanced', label: Text('متوازنة')),
+              ButtonSegment(value: 'audio', label: Text('صوت')),
+            ],
+            selected: {store.quickQuality},
+            onSelectionChanged: (s) => store.setQuickQuality(s.first),
+            style: ButtonStyle(
+              backgroundColor: WidgetStateProperty.resolveWith(
+                (st) => st.contains(WidgetState.selected)
+                    ? C.primary.withValues(alpha: .25)
+                    : C.surfaceHi,
+              ),
+              foregroundColor: WidgetStateProperty.all(C.text),
+              side: WidgetStateProperty.all(const BorderSide(color: C.line)),
+            ),
+          ),
+          const SectionTitle('اتصالات متوازية لكل ملف (ضد الخنق)'),
+          SegmentedButton<int>(
+            segments: const [
+              ButtonSegment(value: 1, label: Text('1')),
+              ButtonSegment(value: 2, label: Text('2')),
+              ButtonSegment(value: 3, label: Text('3')),
+              ButtonSegment(value: 4, label: Text('4')),
+            ],
+            selected: {store.parallel},
+            onSelectionChanged: (s) => store.setParallel(s.first),
+            style: ButtonStyle(
+              backgroundColor: WidgetStateProperty.resolveWith(
+                (st) => st.contains(WidgetState.selected)
+                    ? C.cyan.withValues(alpha: .22)
+                    : C.surfaceHi,
+              ),
+              foregroundColor: WidgetStateProperty.all(C.text),
+              side: WidgetStateProperty.all(const BorderSide(color: C.line)),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'كلما زادت الاتصالات زادت السرعة على الروابط المخنوقة (يوتيوب). 3 خيار ممتاز.',
+            style: TextStyle(color: C.dim, fontSize: 11, height: 1.7),
           ),
           const SectionTitle('التنزيلات المتزامنة'),
           SegmentedButton<int>(
@@ -5024,7 +6262,7 @@ class SettingsSheet extends StatelessWidget {
             style: ButtonStyle(
               backgroundColor: WidgetStateProperty.resolveWith(
                 (st) => st.contains(WidgetState.selected)
-                    ? C.primary.withValues(alpha: .25)
+                    ? C.violet.withValues(alpha: .25)
                     : C.surfaceHi,
               ),
               foregroundColor: WidgetStateProperty.all(C.text),
@@ -5073,6 +6311,47 @@ class SettingsSheet extends StatelessWidget {
           const SizedBox(height: 14),
           GestureDetector(
             onTap: () async {
+              final (count, bytes) = await store.cleanOrphanParts();
+              appSnack(
+                count == 0
+                    ? 'لا ملفات مؤقتة يتيمة'
+                    : 'نُظّف $count ملف مؤقت (${fmtBytes(bytes)})',
+                icon: Icons.cleaning_services_rounded,
+                color: C.mint,
+              );
+            },
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+              decoration: BoxDecoration(
+                color: C.cyan.withValues(alpha: .1),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: C.cyan.withValues(alpha: .4)),
+              ),
+              child: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.cleaning_services_rounded,
+                    color: C.cyan,
+                    size: 19,
+                  ),
+                  SizedBox(width: 8),
+                  Text(
+                    'تنظيف الملفات المؤقتة اليتيمة',
+                    style: TextStyle(
+                      color: C.cyan,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          GestureDetector(
+            onTap: () async {
               final ok = await confirmDialog(
                 context,
                 'مسح المكتملة',
@@ -5115,8 +6394,7 @@ class SettingsSheet extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const Text(
-            '⚖️ نزّل فقط المحتوى الذي تملك حق تنزيله. تنزيل فيديوهات يوتيوب قد يخالف شروط استخدام الموقع. '
-            'الجودة المدمجة (فيديو+صوت) تصل عادة إلى 360p/720p، والصوت فقط حتى ~160kbps.',
+            '⚖️ نزّل فقط المحتوى الذي تملك حق تنزيله. تنزيل فيديوهات يوتيوب قد يخالف شروط استخدام الموقع.',
             style: TextStyle(color: C.dim, fontSize: 11, height: 1.9),
           ),
         ],
