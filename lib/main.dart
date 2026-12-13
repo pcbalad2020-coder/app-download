@@ -1,7 +1,10 @@
 // ══════════════════════════════════════════════════════════════════════
-//  lib/main.dart  —  لقطة v5.2
+//  lib/main.dart  —  لقطة v5.5
 //
 //  سجل التغييرات:
+//   v5.5 : بوت تلكرام الافتراضي @allsaverbot، وزر "البوت" يظهر عند فشل التنزيل.
+//   v5.4 : طرق تنزيل متعددة: المحرك الداخلي، خادم API (مثل محرك البوت)، بوت تلكرام، المتصفح.
+//   v5.3 : تنزيل فيديو + صوت بأعلى جودة عبر دمج الصوت والفيديو بـ FFmpeg.
 //   v5.2 : مهلات زمنية لجلب الجودات، وعدم الاعتماد على videos.get (كان يعلّق).
 //   v5.1 : إصلاح عرض الجودات (محاولات احتياطية بعدة عملاء يوتيوب)،
 //          إصلاح تنزيل يوتيوب عبر streamsClient.get، وإضافة قسم "فيديو فقط".
@@ -17,6 +20,9 @@
 //        flutter clean  ثم  flutter pub get  ثم  flutter run
 //
 //  pubspec.yaml :  youtube_explode_dart: ^3.1.0
+//                  + flutter pub add ffmpeg_kit_flutter_new_min
+//                  + flutter pub add url_launcher
+//  android/app/build.gradle :  minSdk = 24
 //
 //  gradle.properties :  kotlin.incremental=false
 //  AndroidManifest.xml :
@@ -41,6 +47,15 @@ import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:ffmpeg_kit_flutter_new_min/ffmpeg_kit.dart' as fk;
+import 'package:ffmpeg_kit_flutter_new_min/return_code.dart' as fk;
+import 'package:url_launcher/url_launcher.dart';
+
+// إعدادات خادم لقطة
+const String defaultApiUrl =
+    'https://clouds-laptop-challenge-consequence.trycloudflare.com/dl';
+
+const String defaultApiKey = 'KASEM200KASEMBALAD2';
 
 const String uaMobile =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
@@ -369,7 +384,7 @@ class VideoItem {
 class Task {
   String id, title, url, path, part, quality, ext;
   String? thumb, videoId, referer, error;
-  int? itag;
+  int? itag, audioItag;
   bool audio, hls;
   int total, received, segCount, segIndex;
   TS state;
@@ -392,6 +407,7 @@ class Task {
     this.videoId,
     this.referer,
     this.itag,
+    this.audioItag,
     this.audio = false,
     this.hls = false,
     this.total = -1,
@@ -425,6 +441,7 @@ class Task {
     'videoId': videoId,
     'referer': referer,
     'itag': itag,
+    'audioItag': audioItag,
     'audio': audio,
     'hls': hls,
     'total': total,
@@ -449,6 +466,7 @@ class Task {
       videoId: j['videoId'] as String?,
       referer: j['referer'] as String?,
       itag: j['itag'] as int?,
+      audioItag: j['audioItag'] as int?,
       audio: (j['audio'] ?? false) as bool,
       hls: (j['hls'] ?? false) as bool,
       total: (j['total'] ?? -1) as int,
@@ -547,6 +565,7 @@ class Store extends ChangeNotifier {
   int concurrent = 2;
   String quality = 'best';
   String? pendingUrl;
+  String apiUrl = '', apiKey = '', botName = 'allsaverbot';
   WebViewController? web;
 
   final Map<String, StreamManifest> _manifests = {};
@@ -601,6 +620,9 @@ class Store extends ChangeNotifier {
             jsonDecode(await f.readAsString()) as Map<String, dynamic>;
         concurrent = math.min(3, math.max(1, (j['concurrent'] ?? 2) as int));
         quality = (j['quality'] ?? 'best') as String;
+        apiUrl = (j['apiUrl'] ?? '') as String;
+        apiKey = (j['apiKey'] ?? '') as String;
+        botName = (j['botName'] ?? 'allsaverbot') as String;
         for (final h in (j['history'] as List? ?? [])) {
           history.add(h as String);
         }
@@ -648,6 +670,9 @@ class Store extends ChangeNotifier {
           jsonEncode({
             'concurrent': concurrent,
             'quality': quality,
+            'apiUrl': apiUrl,
+            'apiKey': apiKey,
+            'botName': botName,
             'history': history,
             'tasks': tasks.map((t) => t.toJson()).toList(),
           }),
@@ -665,6 +690,14 @@ class Store extends ChangeNotifier {
 
   void setQuality(String q) {
     quality = q;
+    save();
+    notifyListeners();
+  }
+
+  void setEngines(String api, String key, String bot) {
+    apiUrl = api.trim();
+    apiKey = key.trim();
+    botName = bot.trim().replaceAll('@', '');
     save();
     notifyListeners();
   }
@@ -841,7 +874,22 @@ class Store extends ChangeNotifier {
           a = true;
         }
       } else {
-        s = pickMuxed(b.muxed);
+        final MuxedStreamInfo? mx = pickMuxed(b.muxed);
+        final List<StreamInfo>? pair = mergePair(
+          b,
+          maxH: quality == 'balanced' ? 480 : 100000,
+        );
+        if (pair != null) {
+          final VideoOnlyStreamInfo pv = pair[0] as VideoOnlyStreamInfo;
+          final bool higher =
+              quality == 'best' &&
+              pv.videoResolution.height > (mx?.videoResolution.height ?? 0);
+          if (mx == null || higher) {
+            await enqueueYtMerged(b, pv, pair[1] as AudioOnlyStreamInfo);
+            return;
+          }
+        }
+        s = mx;
         if (s == null && b.audio.isNotEmpty) {
           s = b.audio.first;
           a = true;
@@ -857,7 +905,23 @@ class Store extends ChangeNotifier {
       }
       await enqueueYt(b, s, audio: a);
     } catch (e) {
-      snack(errText(e), ic: Icons.error_rounded, col: C.red);
+      if (apiUrl.trim().isNotEmpty) {
+        snack(
+          'تعذّر محليًا — جارٍ التجربة عبر الخادم…',
+          ic: Icons.cloud_sync_rounded,
+          col: C.amber,
+        );
+        await serverDownload('https://www.youtube.com/watch?v=$id');
+      } else {
+        snack(
+          errText(e),
+          ic: Icons.error_rounded,
+          col: C.red,
+          act: botName.trim().isEmpty ? null : 'البوت',
+          onAct: () =>
+              unawaited(telegramSend('https://www.youtube.com/watch?v=$id')),
+        );
+      }
     } finally {
       busy.remove(id);
       notifyListeners();
@@ -912,6 +976,81 @@ class Store extends ChangeNotifier {
     if (!silent) {
       snack(
         'بدأ التنزيل: ${v.title}',
+        ic: Icons.download_rounded,
+        col: C.cyan,
+        act: 'عرض',
+        onAct: () => tabIdx.value = 2,
+      );
+    }
+  }
+
+  // اختيار زوج (فيديو بلا صوت + صوت) بنفس الحاوية ليُدمجا بدون إعادة ترميز
+  List<StreamInfo>? mergePair(YtBundle b, {int maxH = 100000}) {
+    for (final String c in ['mp4', 'webm']) {
+      final List<VideoOnlyStreamInfo> vs = b.videoOnly
+          .where(
+            (x) => x.container.name == c && x.videoResolution.height <= maxH,
+          )
+          .toList();
+      final List<AudioOnlyStreamInfo> au = b.audio
+          .where((x) => x.container.name == c)
+          .toList();
+      if (vs.isEmpty || au.isEmpty) continue;
+      VideoOnlyStreamInfo pick = vs.first;
+      if (c == 'mp4') {
+        for (final VideoOnlyStreamInfo x in vs) {
+          if (x.videoCodec.contains('avc1')) {
+            pick = x;
+            break;
+          }
+        }
+      }
+      return [pick, au.first];
+    }
+    return null;
+  }
+
+  AudioOnlyStreamInfo? audioFor(YtBundle b, VideoOnlyStreamInfo v) {
+    for (final AudioOnlyStreamInfo a in b.audio) {
+      if (a.container.name == v.container.name) return a;
+    }
+    return null;
+  }
+
+  Future<void> enqueueYtMerged(
+    YtBundle b,
+    VideoOnlyStreamInfo vo,
+    AudioOnlyStreamInfo a, {
+    bool silent = false,
+  }) async {
+    final YtMeta v = b.video;
+    final String q = '${vo.qualityLabel} + صوت';
+    final String ext = vo.container.name;
+    final String p = await uniquePath(dir, '${safeName(v.title)} [$q]', ext);
+    tasks.insert(
+      0,
+      Task(
+        id: newId(),
+        title: v.title,
+        url: vo.url.toString(),
+        path: p,
+        part: '$p.part',
+        quality: q,
+        ext: ext,
+        thumb: v.thumb,
+        videoId: v.id,
+        itag: vo.tag,
+        audioItag: a.tag,
+        audio: false,
+        total: vo.size.totalBytes + a.size.totalBytes,
+      ),
+    );
+    save();
+    pump();
+    notifyListeners();
+    if (!silent) {
+      snack(
+        'بدأ التنزيل (فيديو + صوت): ${v.title}',
         ic: Icons.download_rounded,
         col: C.cyan,
         act: 'عرض',
@@ -1036,7 +1175,11 @@ class Store extends ChangeNotifier {
     return null;
   }
 
-  Future<void> smartHandle(String text, {bool forceBrowser = false}) async {
+  Future<void> smartHandle(
+    String text, {
+    bool forceBrowser = false,
+    bool useServer = true,
+  }) async {
     text = text.trim();
     if (text.isEmpty) return;
     final String url =
@@ -1066,6 +1209,8 @@ class Store extends ChangeNotifier {
         'تعذر الالتقاط (قد يكون خاصًا) — جرّب المتصفح',
         ic: Icons.info_rounded,
         col: C.amber,
+        act: botName.trim().isEmpty ? null : 'البوت',
+        onAct: () => unawaited(telegramSend(url)),
       );
     }
 
@@ -1087,6 +1232,13 @@ class Store extends ChangeNotifier {
       return;
     }
 
+    if (useServer &&
+        !forceBrowser &&
+        apiUrl.trim().isNotEmpty &&
+        RegExp(r'^https?://', caseSensitive: false).hasMatch(url)) {
+      if (await serverDownload(url)) return;
+    }
+
     if (RegExp(r'^https?://', caseSensitive: false).hasMatch(url)) {
       if (web != null) {
         tabIdx.value = 1;
@@ -1099,6 +1251,111 @@ class Store extends ChangeNotifier {
     }
 
     unawaited(search(text));
+  }
+
+  // طريقة الخادم: يرسل الرابط إلى خادمك (نفس محرك البوت) ويستلم رابط ملف مباشر
+  // المتوقع من الخادم:  {"url": "رابط مباشر أو مسار نسبي", "title": "...", "ext": "mp4"}
+  Future<bool> serverDownload(String url) async {
+    if (apiUrl.trim().isEmpty) {
+      snack(
+        'أضف رابط الخادم من الإعدادات',
+        ic: Icons.info_rounded,
+        col: C.amber,
+      );
+      return false;
+    }
+    snack(
+      'جارٍ الطلب من الخادم…',
+      ic: Icons.hourglass_top_rounded,
+      col: C.cyan,
+    );
+    try {
+      final Response<dynamic> r = await dio.post<dynamic>(
+        apiUrl.trim(),
+        data: {'url': url},
+        options: Options(
+          contentType: 'application/json',
+          responseType: ResponseType.json,
+          receiveTimeout: const Duration(seconds: 120),
+          headers: {
+            if (apiKey.trim().isNotEmpty)
+              'Authorization': 'Bearer ${apiKey.trim()}',
+          },
+        ),
+      );
+      dynamic d = r.data;
+      if (d is String) d = jsonDecode(d);
+      final Map<String, dynamic> j = Map<String, dynamic>.from(d as Map);
+      final String? raw = (j['url'] ?? j['download_url'])?.toString();
+      if (raw == null || raw.isEmpty)
+        throw (j['error'] ?? 'الخادم لم يُرجع رابطًا').toString();
+      final String link = Uri.parse(apiUrl.trim()).resolve(raw).toString();
+      final String ext = (j['ext'] ?? 'mp4').toString();
+      final String title = (j['title'] ?? Uri.parse(link).host).toString();
+      await enqueueDirect(
+        title: title,
+        url: link,
+        referer: j['referer']?.toString(),
+        ext: ext,
+      );
+      return true;
+    } catch (e) {
+      snack('الخادم: ${errText(e)}', ic: Icons.error_rounded, col: C.red);
+      return false;
+    }
+  }
+
+  // طريقة بوت تلكرام: ينسخ الرابط ويفتح محادثة البوت لتلصقه فيه
+  Future<void> telegramSend(String url) async {
+    final String b = botName.trim();
+    if (b.isEmpty) {
+      snack('أضف اسم البوت من الإعدادات', ic: Icons.info_rounded, col: C.amber);
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: url));
+    snack('نُسخ الرابط — الصقه في البوت', ic: Icons.send_rounded, col: C.cyan);
+    try {
+      final bool ok = await launchUrl(
+        Uri.parse('tg://resolve?domain=$b'),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!ok) throw 'x';
+    } catch (_) {
+      try {
+        await launchUrl(
+          Uri.parse('https://t.me/$b'),
+          mode: LaunchMode.externalApplication,
+        );
+      } catch (_) {
+        snack('تعذر فتح تلكرام', ic: Icons.error_rounded, col: C.red);
+      }
+    }
+  }
+
+  Future<void> downloadVia(String method, String text) async {
+    text = text.trim();
+    final String url =
+        RegExp(
+          r'https?://[^\s]+',
+          caseSensitive: false,
+        ).firstMatch(text)?.group(0) ??
+        text;
+    switch (method) {
+      case 'builtin':
+        await smartHandle(url, useServer: false);
+        break;
+      case 'server':
+        await serverDownload(url);
+        break;
+      case 'telegram':
+        await telegramSend(url);
+        break;
+      case 'browser':
+        await smartHandle(url, forceBrowser: true);
+        break;
+      default:
+        await smartHandle(url);
+    }
   }
 
   Future<void> downloadSniffedHls(Detected d) async {
@@ -1231,6 +1488,8 @@ class Store extends ChangeNotifier {
     try {
       if (t.hls) {
         await runHls(t);
+      } else if (t.videoId != null && t.audioItag != null) {
+        await runYtMerge(t);
       } else if (t.videoId != null) {
         await runYt(t);
       } else {
@@ -1249,7 +1508,8 @@ class Store extends ChangeNotifier {
       t.path = target;
       t.state = TS.done;
       t.finished = DateTime.now();
-      if (t.total <= 0) t.total = await File(target).length();
+      if (t.total <= 0 || t.audioItag != null)
+        t.total = await File(target).length();
       t.received = t.total;
       unawaited(HapticFeedback.mediumImpact());
       snack(
@@ -1306,6 +1566,56 @@ class Store extends ChangeNotifier {
       }
     } finally {
       await raf.close();
+    }
+  }
+
+  Future<void> saveStream(Task t, StreamInfo s, String path) async {
+    final File f = File(path);
+    if (await f.exists()) await f.delete();
+    final RandomAccessFile raf = await f.open(mode: FileMode.write);
+    try {
+      await for (final List<int> ch in yt.videos.streamsClient.get(s)) {
+        if (t.pauseRequested || t.removed) throw 'pause';
+        await raf.writeFrom(ch);
+        t.received += ch.length;
+      }
+    } finally {
+      await raf.close();
+    }
+  }
+
+  // تنزيل الفيديو والصوت منفصلين ثم دمجهما في ملف واحد بـ FFmpeg (بدون إعادة ترميز)
+  Future<void> runYtMerge(Task t) async {
+    final StreamManifest m = await fetchManifest(t.videoId!);
+    VideoOnlyStreamInfo? vs;
+    AudioOnlyStreamInfo? au;
+    for (final VideoOnlyStreamInfo x in m.videoOnly) {
+      if (x.tag == t.itag) vs = x;
+    }
+    for (final AudioOnlyStreamInfo x in m.audioOnly) {
+      if (x.tag == t.audioItag) au = x;
+    }
+    if (vs == null || au == null) throw 'هذه الصيغة لم تعد متاحة، أعد التنزيل';
+    final String vp = '$dir/tmp_${t.id}.v.part';
+    final String ap = '$dir/tmp_${t.id}.a.part';
+    t.received = 0;
+    t.lastTick = 0;
+    t.total = vs.size.totalBytes + au.size.totalBytes;
+    try {
+      await saveStream(t, vs, vp);
+      await saveStream(t, au, ap);
+      final File out = File(t.part);
+      if (await out.exists()) await out.delete();
+      final session = await fk.FFmpegKit.execute(
+        '-y -i "$vp" -i "$ap" -map 0:v:0 -map 1:a:0 -c copy -f ${t.ext} "${t.part}"',
+      );
+      final rc = await session.getReturnCode();
+      if (!fk.ReturnCode.isSuccess(rc)) throw 'فشل دمج الصوت مع الفيديو';
+    } finally {
+      for (final String x in [vp, ap]) {
+        final File f = File(x);
+        if (await f.exists()) await f.delete().catchError((_) => f);
+      }
     }
   }
 
@@ -1486,9 +1796,15 @@ class Store extends ChangeNotifier {
     t.token?.cancel();
     tasks.remove(t);
     unawaited(() async {
-      final File p = File(t.part);
-      if (await p.exists()) {
-        await p.delete().catchError((_) => p);
+      for (final String x in [
+        t.part,
+        '$dir/tmp_${t.id}.v.part',
+        '$dir/tmp_${t.id}.a.part',
+      ]) {
+        final File p = File(x);
+        if (await p.exists()) {
+          await p.delete().catchError((_) => p);
+        }
       }
     }());
     save();
@@ -2214,6 +2530,14 @@ class _HomePageState extends State<HomePage> {
             icon: const Icon(Icons.content_paste_go_rounded, color: C.cyan),
           ),
           IconButton(
+            onPressed: () async {
+              final ClipboardData? d = await Clipboard.getData('text/plain');
+              final String t = d?.text?.trim() ?? '';
+              showMethods(t.startsWith('http') ? t : '');
+            },
+            icon: const Icon(Icons.alt_route_rounded, color: C.amber),
+          ),
+          IconButton(
             onPressed: () => appSheet(context, (_) => const SettingsSheet()),
             icon: const Icon(Icons.tune_rounded, color: C.violet),
           ),
@@ -2609,16 +2933,24 @@ class _QualitySheetState extends State<QualitySheet> {
                   unawaited(store.enqueueYt(b, m, audio: false));
                 },
               ),
-            if (b.videoOnly.isNotEmpty) sectionTitle('فيديو فقط (بدون صوت)'),
-            for (final VideoOnlyStreamInfo vo in b.videoOnly.take(4))
+            if (b.videoOnly.isNotEmpty)
+              sectionTitle('جودات أعلى (فيديو + صوت بالدمج)'),
+            for (final VideoOnlyStreamInfo vo
+                in b.videoOnly
+                    .where((x) => store.audioFor(b, x) != null)
+                    .take(6))
               qualityTile(
-                Icons.movie_filter_rounded,
+                Icons.hd_rounded,
                 C.mint,
-                '${vo.qualityLabel} • ${vo.container.name.toUpperCase()}',
-                fSize(vo.size.totalBytes),
+                '${vo.qualityLabel} + صوت • ${vo.container.name.toUpperCase()}',
+                fSize(
+                  vo.size.totalBytes + store.audioFor(b, vo)!.size.totalBytes,
+                ),
                 () {
                   Navigator.pop(context);
-                  unawaited(store.enqueueYt(b, vo, audio: false));
+                  unawaited(
+                    store.enqueueYtMerged(b, vo, store.audioFor(b, vo)!),
+                  );
                 },
               ),
             sectionTitle('صوت فقط'),
@@ -4303,6 +4635,193 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 }
 
+// ───────────────────────── طرق التنزيل ─────────────────────────
+
+void showMethods([String url = '']) {
+  final BuildContext? c = navKey.currentState?.overlay?.context;
+  if (c == null) return;
+  unawaited(appSheet<void>(c, (_) => MethodsSheet(url)));
+}
+
+class MethodsSheet extends StatefulWidget {
+  final String url;
+  const MethodsSheet(this.url, {super.key});
+  @override
+  State<MethodsSheet> createState() => _MethodsSheetState();
+}
+
+class _MethodsSheetState extends State<MethodsSheet> {
+  late final TextEditingController ctrl = TextEditingController(
+    text: widget.url,
+  );
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> run(String m) async {
+    final String t = ctrl.text.trim();
+    if (t.isEmpty) {
+      snack('الصق الرابط أولًا', ic: Icons.link_off_rounded, col: C.amber);
+      return;
+    }
+    Navigator.pop(context);
+    await store.downloadVia(m, t);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'اختر طريقة التنزيل',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          decoration: dec(color: C.card, r: 14),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: TextField(
+              controller: ctrl,
+              style: const TextStyle(fontSize: 12.5),
+              decoration: InputDecoration(
+                hintText: 'الصق رابط الفيديو…',
+                hintStyle: const TextStyle(color: C.dim, fontSize: 12),
+                prefixIcon: const Icon(
+                  Icons.link_rounded,
+                  color: C.cyan,
+                  size: 20,
+                ),
+                suffixIcon: IconButton(
+                  icon: const Icon(
+                    Icons.content_paste_rounded,
+                    color: C.violet,
+                    size: 19,
+                  ),
+                  onPressed: () async {
+                    final ClipboardData? d = await Clipboard.getData(
+                      'text/plain',
+                    );
+                    if (d?.text != null)
+                      setState(() => ctrl.text = d!.text!.trim());
+                  },
+                ),
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        qualityTile(
+          Icons.auto_awesome_rounded,
+          C.fire,
+          'تلقائي (موصى به)',
+          'يجرب الطرق بالترتيب حتى ينجح',
+          () => run('auto'),
+        ),
+        qualityTile(
+          Icons.bolt_rounded,
+          C.neon,
+          'المحرك الداخلي',
+          'يوتيوب · إنستغرام · روابط مباشرة · HLS',
+          () => run('builtin'),
+        ),
+        qualityTile(
+          Icons.cloud_download_rounded,
+          C.mint,
+          'الخادم (محرك البوت)',
+          'كل المنصات — يلزم رابط الخادم من الإعدادات',
+          () => run('server'),
+        ),
+        qualityTile(
+          Icons.send_rounded,
+          [C.cyan, C.violet],
+          'بوت تلكرام',
+          'ينسخ الرابط ويفتح البوت لتلصقه',
+          () => run('telegram'),
+        ),
+        qualityTile(
+          Icons.public_rounded,
+          [C.amber, C.orange],
+          'المتصفح',
+          'شغّل الفيديو ليُكتشف تلقائيًا',
+          () => run('browser'),
+        ),
+      ],
+    );
+  }
+}
+
+class EnginesCard extends StatefulWidget {
+  const EnginesCard({super.key});
+  @override
+  State<EnginesCard> createState() => _EnginesCardState();
+}
+
+class _EnginesCardState extends State<EnginesCard> {
+  late final TextEditingController api = TextEditingController(
+    text: store.apiUrl,
+  );
+  late final TextEditingController key = TextEditingController(
+    text: store.apiKey,
+  );
+  late final TextEditingController bot = TextEditingController(
+    text: store.botName,
+  );
+
+  @override
+  void dispose() {
+    api.dispose();
+    key.dispose();
+    bot.dispose();
+    super.dispose();
+  }
+
+  Widget field(TextEditingController c, String hint, IconData ic) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: dec(color: C.card, r: 13),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: TextField(
+          controller: c,
+          style: const TextStyle(fontSize: 12),
+          decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: const TextStyle(color: C.dim, fontSize: 11.5),
+            prefixIcon: Icon(ic, color: C.cyan, size: 18),
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        field(api, 'رابط الخادم  https://example.com/dl', Icons.dns_rounded),
+        field(key, 'مفتاح الخادم (اختياري)', Icons.key_rounded),
+        field(bot, 'اسم بوت تلكرام بدون @', Icons.send_rounded),
+        const SizedBox(height: 4),
+        gradButton('حفظ طرق التنزيل', Icons.save_rounded, () {
+          store.setEngines(api.text, key.text, bot.text);
+          snack('تم الحفظ', ic: Icons.check_circle_rounded, col: C.green);
+        }, colors: C.mint),
+      ],
+    );
+  }
+}
+
 // ───────────────────────── الإعدادات ─────────────────────────
 
 class SettingsSheet extends StatelessWidget {
@@ -4341,7 +4860,7 @@ class SettingsSheet extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        'الإصدار 5.2 — نسخة مستقرة',
+                        'الإصدار 5.5 — نسخة مستقرة',
                         style: TextStyle(color: C.dim, fontSize: 11),
                       ),
                     ],
@@ -4372,6 +4891,8 @@ class SettingsSheet extends StatelessWidget {
               selected: {store.concurrent},
               onSelectionChanged: (s) => store.setConcurrent(s.first),
             ),
+            sectionTitle('طرق التنزيل الإضافية'),
+            const EnginesCard(),
             sectionTitle('مجلد الحفظ'),
             Container(
               padding: const EdgeInsets.all(12),
