@@ -1,13 +1,11 @@
-# ═══════════════════════════════════════════════════════════════
-# pubspec.yaml  —  استبدله بالكامل ثم:
-#   flutter clean
-#   flutter pub get
-# (هذه النسخة لا تحتاج أي حزم إضافية غير الموجودة لديك — لتفتح فورًا)
-# ═══════════════════════════════════════════════════════════════
+# ══════════════════════════════════════════════════════════════════════
+# pubspec.yaml — استبدله بالكامل ثم:
+#   flutter clean && flutter pub get && flutter run
+# ══════════════════════════════════════════════════════════════════════
 name: download
-description: "لقطة — مدير تنزيلات الفيديو"
+description: "لقطة — تنزيل الفيديو بالصوت"
 publish_to: 'none'
-version: 3.2.0+3
+version: 9.0.0+9
 
 environment:
   sdk: ^3.14.0
@@ -17,16 +15,14 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-  cupertino_icons: ^1.0.8
   google_fonts: ^6.2.1
-  youtube_explode_dart: ^3.1.0
+  youtube_explode_dart: ^2.4.0
   dio: ^5.7.0
   path_provider: ^2.1.4
   webview_flutter: ^4.10.0
   video_player: ^2.9.2
   open_filex: ^4.5.0
-  ffmpeg_kit_flutter_new_min: ^4.0.0
-  url_launcher: ^6.3.3
+  wakelock_plus: ^1.4.0
 
 dev_dependencies:
   flutter_test:
