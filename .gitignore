@@ -32,6 +32,9 @@ migrate_working_dir/
 .pub/
 /build/
 /coverage/
+/server/.venv/
+/server/data/
+/server/*.sqlite3
 
 # Symbolication related
 app.*.symbols
