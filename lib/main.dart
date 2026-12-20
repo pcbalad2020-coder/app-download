@@ -3507,10 +3507,12 @@ class _BrowserHostState extends State<BrowserHost> {
   WebViewController? c;
   final TextEditingController urlC = TextEditingController();
   String cur = '';
+  String? pageError;
   int prog = 0;
   bool probing = false, asked = false;
   String probedFor = '';
   Timer? probeTimer;
+  Future<void> _webViewReady = Future<void>.value();
   bool get ok => Platform.isAndroid || Platform.isIOS;
 
   @override
@@ -3519,52 +3521,73 @@ class _BrowserHostState extends State<BrowserHost> {
     cur = widget.url;
     urlC.text = widget.url;
     if (!ok) return;
+    final WebViewController controller = WebViewController();
+    c = controller;
+    store.web = controller;
+    _webViewReady = _configureWebView(controller);
+  }
+
+  Future<void> _configureWebView(WebViewController controller) async {
     try {
-      c = WebViewController()
-        ..setJavaScriptMode(JavaScriptMode.unrestricted)
-        ..setBackgroundColor(Colors.black)
-        ..setUserAgent(uaMobile)
-        ..addJavaScriptChannel('Lq', onMessageReceived: onMsg)
-        ..setNavigationDelegate(
-          NavigationDelegate(
-            onPageStarted: (u) {
-              if (mounted) {
-                setState(() {
-                  cur = u;
-                  urlC.text = u;
-                  asked = false;
-                  store.cap = null;
-                });
-              }
-            },
-            onProgress: (p) {
-              if (mounted) setState(() => prog = p);
-            },
-            onUrlChange: (x) {
-              final String u = x.url ?? '';
-              if (!mounted) return;
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      await controller.setBackgroundColor(Colors.black);
+      await controller.setUserAgent(uaMobile);
+      await controller.addJavaScriptChannel('Lq', onMessageReceived: onMsg);
+      await controller.setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (u) {
+            if (mounted) {
               setState(() {
                 cur = u;
                 urlC.text = u;
-              });
-              if (isVideoPage(u) && probedFor != u) {
-                probedFor = u;
+                pageError = null;
+                prog = 0;
                 asked = false;
-                startProbe();
-              }
-            },
-            onPageFinished: (u) {
-              unawaited(c?.runJavaScript(kSniff) ?? Future<void>.value());
-              if (mounted) setState(() => prog = 100);
-              if (isVideoPage(u) && !asked) startProbe();
-            },
-          ),
-        );
-      store.web = c;
-      unawaited(c!.loadRequest(Uri.parse(widget.url)));
+                store.cap = null;
+              });
+            }
+          },
+          onProgress: (p) {
+            if (mounted) setState(() => prog = p);
+          },
+          onUrlChange: (x) {
+            final String u = x.url ?? '';
+            if (!mounted) return;
+            setState(() {
+              cur = u;
+              urlC.text = u;
+            });
+            if (isVideoPage(u) && probedFor != u) {
+              probedFor = u;
+              asked = false;
+              startProbe();
+            }
+          },
+          onPageFinished: (u) {
+            unawaited(controller.runJavaScript(kSniff));
+            if (mounted) setState(() => prog = 100);
+            if (isVideoPage(u) && !asked) startProbe();
+          },
+          onWebResourceError: (WebResourceError error) {
+            if (error.isForMainFrame == false) return;
+            final String detail = error.description.trim();
+            store.log(
+              'webview ${error.errorCode}: $detail (${error.url ?? cur})',
+            );
+            if (mounted) {
+              setState(
+                () => pageError = detail.isEmpty
+                    ? 'تعذر تحميل الصفحة (رمز ${error.errorCode})'
+                    : '$detail (${error.errorCode})',
+              );
+            }
+          },
+        ),
+      );
+      await controller.loadRequest(Uri.parse(widget.url));
     } catch (e) {
       store.log('webview: $e');
-      c = null;
+      if (mounted) setState(() => pageError = errText(e));
     }
   }
 
@@ -3709,9 +3732,21 @@ class _BrowserHostState extends State<BrowserHost> {
     setState(() {
       cur = u;
       asked = false;
+      pageError = null;
+      prog = 0;
       store.cap = null;
     });
-    unawaited(c?.loadRequest(Uri.parse(u)) ?? Future<void>.value());
+    unawaited(_navigate(u));
+  }
+
+  Future<void> _navigate(String url) async {
+    try {
+      await _webViewReady;
+      await c?.loadRequest(Uri.parse(url));
+    } catch (e) {
+      store.log('webview navigation: $e');
+      if (mounted) setState(() => pageError = errText(e));
+    }
   }
 
   @override
@@ -3877,6 +3912,53 @@ class _BrowserHostState extends State<BrowserHost> {
                         Icons.public_off_rounded,
                         'المتصفح غير متاح',
                         'يعمل على أندرويد و iOS فقط.',
+                      ),
+                    ),
+                  if (pageError != null)
+                    Positioned.fill(
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: .92),
+                        child: Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(28),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.public_off_rounded,
+                                  color: C.amber,
+                                  size: 42,
+                                ),
+                                const SizedBox(height: 12),
+                                const Text(
+                                  'تعذر فتح الموقع داخل التطبيق',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  pageError!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: C.dim,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 14),
+                                TextButton.icon(
+                                  onPressed: w == null
+                                      ? null
+                                      : () => w.reload(),
+                                  icon: const Icon(Icons.refresh_rounded),
+                                  label: const Text('إعادة المحاولة'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   if (probing)
