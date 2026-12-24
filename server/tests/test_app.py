@@ -43,7 +43,7 @@ def test_inspect_returns_metadata_and_format_choices(
         "_extract_info",
         lambda url: {
             "title": "Sample video",
-            "duration": 12,
+            "duration": 7382,
             "formats": [
                 {
                     "format_id": "22",
@@ -63,6 +63,7 @@ def test_inspect_returns_metadata_and_format_choices(
 
     assert response.status_code == 200
     assert response.json()["title"] == "Sample video"
+    assert response.json()["duration"] == 7382
     assert response.json()["formats"][0]["format_id"] == "22"
 
 

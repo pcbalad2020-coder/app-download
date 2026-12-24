@@ -40,6 +40,14 @@ SUPPORTED_HOSTS = (
     "vimeo.com",
     "reddit.com",
     "redd.it",
+    "twitch.tv",
+    "pinterest.com",
+    "bilibili.com",
+    "biliapi.net",
+    "vk.com",
+    "ok.ru",
+    "rutube.ru",
+    "kick.com",
 )
 TERMINAL_STATES = ("completed", "failed", "cancelled", "deleted")
 MEDIA_SUFFIXES = {".mp4", ".m4a", ".webm", ".mkv", ".mp3", ".opus"}
@@ -372,6 +380,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "fragment_retries": 3,
                 "socket_timeout": 20,
                 "max_filesize": config.max_file_size_mb * 1024 * 1024,
+                "retries": 10,
+                "fragment_retries": 10,
+                "retry_sleep": {"http": 2, "fragment": 2, "extractor": 2},
                 "quiet": True,
                 "no_warnings": True,
                 "writethumbnail": False,

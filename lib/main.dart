@@ -33,6 +33,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
+import 'download_api.dart';
 
 const String uaMobile =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
@@ -1149,6 +1150,8 @@ class Probe {
 class Task {
   String id, title, url, path, quality, ext, folder;
   String? audioUrl, thumb, referer, error, mime;
+  String? serverJobId;
+  String? serverFormatId;
   final List<Conn> conns = <Conn>[];
   final List<Conn> aConns = <Conn>[];
   int vTotal, aTotal, durSec, segCount, segIndex;
@@ -1173,6 +1176,8 @@ class Task {
     this.thumb,
     this.referer,
     this.mime,
+    this.serverJobId,
+    this.serverFormatId,
     this.vTotal = -1,
     this.aTotal = -1,
     this.durSec = 0,
@@ -1254,6 +1259,8 @@ class Task {
       'thumb': thumb,
       'referer': referer,
       'mime': mime,
+      'serverJobId': serverJobId,
+      'serverFormatId': serverFormatId,
       'vTotal': vTotal,
       'aTotal': aTotal,
       'durSec': durSec,
@@ -1284,6 +1291,8 @@ class Task {
       thumb: j['thumb'] as String?,
       referer: j['referer'] as String?,
       mime: j['mime'] as String?,
+      serverJobId: j['serverJobId'] as String?,
+      serverFormatId: j['serverFormatId'] as String?,
       vTotal: (j['vTotal'] ?? -1) as int,
       aTotal: (j['aTotal'] ?? -1) as int,
       durSec: (j['durSec'] ?? 0) as int,
@@ -2091,6 +2100,59 @@ class Store extends ChangeNotifier {
         durSec: ds,
       );
     }
+
+    if (downloadApi.isConfigured) {
+      try {
+        final Map<String, dynamic> info = await downloadApi.inspect(c.page);
+        final List<dynamic> formats = info['formats'] as List<dynamic>? ?? <dynamic>[];
+        Map<String, dynamic>? selected;
+
+        if (o.isAudio) {
+          for (final dynamic raw in formats) {
+            final Map<String, dynamic> f = Map<String, dynamic>.from(raw as Map);
+            if (f['has_video'] != true && f['has_audio'] == true) {
+              selected = f;
+              break;
+            }
+          }
+        } else {
+          final int wantedHeight = o.height;
+          Map<String, dynamic>? closest;
+          int closestDistance = 1 << 30;
+          for (final dynamic raw in formats) {
+            final Map<String, dynamic> f = Map<String, dynamic>.from(raw as Map);
+            if (f['has_video'] != true) continue;
+            final int height = (f['height'] as num?)?.toInt() ?? 0;
+            final int distance = (height - wantedHeight).abs();
+            if (distance < closestDistance) {
+              closestDistance = distance;
+              closest = f;
+            }
+          }
+          selected = closest;
+        }
+
+        final String? formatId = selected?['format_id'] as String?;
+        if (formatId != null && formatId.isNotEmpty) {
+          final bool mergeAudio = !o.isAudio &&
+              selected?['has_audio'] != true &&
+              (audio != null || true);
+          final String jobId = await downloadApi.createJob(
+            url: c.page,
+            formatId: formatId,
+            audioOnly: o.isAudio,
+            mergeAudio: mergeAudio,
+            filename: base,
+          );
+          t.serverJobId = jobId;
+          t.serverFormatId = formatId;
+          t.quality = '${o.label} · خادم آمن';
+        }
+      } catch (error) {
+        log('خادم التنزيل غير متاح، تم تفعيل التنزيل المباشر: $error');
+      }
+    }
+
     tasks.insert(0, t);
     save();
     if (autoStart) {
@@ -2224,9 +2286,69 @@ class Store extends ChangeNotifier {
     }
   }
 
+  Future<void> runServer(Task t) async {
+    final String jobId = t.serverJobId!;
+    t.token = CancelToken();
+    t.assembling = true;
+    notifyListeners();
+
+    while (!t.stopReq && !t.removed) {
+      if (t.token?.isCancelled == true) throw DioException(
+        requestOptions: RequestOptions(path: 'server-job'),
+        type: DioExceptionType.cancel,
+      );
+
+      final Map<String, dynamic> status = await downloadApi.getJob(jobId);
+      final String state = (status['state'] as String?) ?? 'queued';
+      final num progress = (status['progress'] as num?) ?? 0;
+      t.speed = (status['speed'] as num?)?.toDouble() ?? 0;
+      t.vTotal = (status['total_bytes'] as num?)?.toInt() ?? t.vTotal;
+      t.lastTick = (status['downloaded_bytes'] as num?)?.toInt() ?? t.lastTick;
+      t.quality = state == 'processing'
+          ? 'خادم: دمج الوسائط'
+          : '${progress * 100.0 >= 1 ? (progress * 100).toStringAsFixed(0) : 0}% · خادم التحميل';
+      notifyListeners();
+
+      if (state == 'failed') {
+        throw (status['error'] as String?)?.isNotEmpty == true
+            ? status['error'] as String
+            : 'فشل خادم التنزيل.';
+      }
+      if (state == 'cancelled') {
+        throw 'stop';
+      }
+      if (state == 'completed') {
+        await downloadApi.downloadJob(
+          id: jobId,
+          savePath: t.path,
+          cancelToken: t.token!,
+          onProgress: (int received, int total) {
+            t.lastTick = received;
+            t.vTotal = total > 0 ? total : t.vTotal;
+            notifyListeners();
+          },
+        );
+        await deleteJobFile(jobId);
+        t.assembling = false;
+        return;
+      }
+      await Future<void>.delayed(const Duration(seconds: 2));
+    }
+    await downloadApi.deleteJob(jobId);
+    throw 'stop';
+  }
+
+  Future<void> deleteJobFile(String jobId) async {
+    try {
+      await downloadApi.deleteFile(jobId);
+    } catch (_) {}
+  }
+
   Future<void> run(Task t) async {
     try {
-      if (t.hls) {
+      if (t.serverJobId != null) {
+        await runServer(t);
+      } else if (t.hls) {
         await runHls(t);
       } else if (t.merge) {
         await runMerge(t);
@@ -2275,6 +2397,9 @@ class Store extends ChangeNotifier {
           (e is DioException && e.type == DioExceptionType.cancel);
       if (cancelled) {
         t.state = TS.pause;
+        if (t.serverJobId != null) {
+          unawaited(downloadApi.deleteJob(t.serverJobId!).catchError((_) {}));
+        }
       } else {
         t.state = TS.fail;
         t.error = errText(e);

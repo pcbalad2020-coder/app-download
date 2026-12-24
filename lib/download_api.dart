@@ -13,8 +13,8 @@ class DownloadApi {
   final Dio _dio = Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 45),
-      sendTimeout: const Duration(seconds: 15),
+      receiveTimeout: const Duration(minutes: 30),
+      sendTimeout: const Duration(minutes: 5),
       followRedirects: false,
       headers: const {'Accept': 'application/json'},
     ),
