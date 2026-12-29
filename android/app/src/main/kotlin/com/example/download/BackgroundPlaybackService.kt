@@ -83,9 +83,9 @@ class BackgroundPlaybackService : Service() {
     }
 
     private fun updateWakeLock() {
-        if (MODE_DOWNLOAD in activeModes) {
+        if (MODE_DOWNLOAD in activeModes || MODE_PLAYBACK in activeModes) {
             val lock = wakeLock ?: (getSystemService(POWER_SERVICE) as PowerManager)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:download")
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:background_activity")
                 .also { wakeLock = it }
             if (!lock.isHeld) lock.acquire()
         } else {

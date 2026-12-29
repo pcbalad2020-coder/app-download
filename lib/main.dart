@@ -33,6 +33,7 @@ import 'package:background_downloader/background_downloader.dart' as bd;
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_player/video_player.dart';
+import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -5680,6 +5681,11 @@ class _LibraryPageState extends State<LibraryPage> {
             nav.pop();
             openPlayer(t);
           }),
+          if (!t.audio && (Platform.isAndroid || Platform.isIOS))
+            act(Icons.save_alt_rounded, C.cyan, 'حفظ في الاستوديو', () {
+              nav.pop();
+              unawaited(saveToGallery(t));
+            }),
           act(Icons.playlist_add_rounded, C.cyan, 'إضافة إلى قائمة', () {
             nav.pop();
             final NavigatorState? root = navKey.currentState;
@@ -5727,6 +5733,27 @@ class _LibraryPageState extends State<LibraryPage> {
         ],
       );
     });
+  }
+
+  Future<void> saveToGallery(Task t) async {
+    try {
+      if (!await File(t.path).exists()) {
+        throw FileSystemException('ملف الفيديو غير موجود', t.path);
+      }
+      await Gal.putVideo(t.path);
+      snack(
+        'تم حفظ الفيديو في الاستوديو',
+        ic: Icons.check_circle_rounded,
+        col: C.green,
+      );
+    } catch (error) {
+      store.log('save to gallery: $error');
+      snack(
+        'تعذّر حفظ الفيديو في الاستوديو: ${errText(error)}',
+        ic: Icons.error_rounded,
+        col: C.red,
+      );
+    }
   }
 
   void pickFolder(NavigatorState root, Task t) {

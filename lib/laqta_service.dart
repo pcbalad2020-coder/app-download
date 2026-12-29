@@ -9,7 +9,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:background_downloader/background_downloader.dart';
-import 'package:gal/gal.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -60,9 +59,8 @@ class LaqtaService {
       quality = picked;
     }
     messenger.showSnackBar(const SnackBar(content: Text('جارٍ التنزيل…')));
-    late final bool gallerySaved;
     try {
-      gallerySaved = await saveVideo(
+      await saveVideo(
         await _resolve(url, quality),
         savePath,
         onProgress: onProgress,
@@ -87,13 +85,7 @@ class LaqtaService {
     }
     await onSaved(File(savePath));
     messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          gallerySaved
-              ? 'تم الحفظ في المكتبة والمعرض'
-              : 'تم الحفظ في المكتبة، وتعذّر الحفظ في المعرض',
-        ),
-      ),
+      const SnackBar(content: Text('تم الحفظ في مكتبة التطبيق')),
     );
   }
 
@@ -145,7 +137,7 @@ class LaqtaService {
     return link;
   }
 
-  static Future<bool> saveVideo(
+  static Future<void> saveVideo(
     String url,
     String savePath, {
     void Function(int received, int total)? onProgress,
@@ -209,12 +201,7 @@ class LaqtaService {
       if (!await file.exists()) throw Exception('ملف التنزيل غير موجود');
       final int size = await file.length();
       onProgress?.call(size, size);
-      try {
-        await Gal.putVideo(file.path);
-        return true;
-      } catch (_) {
-        return false;
-      }
+      return;
     }
 
     final client = http.Client();
@@ -238,12 +225,6 @@ class LaqtaService {
         await sink.close();
       }
       onProgress?.call(received, total > 0 ? total : received);
-      try {
-        await Gal.putVideo(file.path);
-        return true;
-      } catch (_) {
-        return false;
-      }
     } catch (_) {
       if (await file.exists()) await file.delete();
       rethrow;
@@ -299,16 +280,14 @@ class _SitePageState extends State<_SitePage> {
     final messenger = ScaffoldMessenger.of(context);
     var text = 'تعذّر حفظ الفيديو';
     try {
-      final bool gallerySaved = await LaqtaService.saveVideo(
+      await LaqtaService.saveVideo(
         jsonDecode(message.message)['url'],
         widget.savePath,
         onProgress: _onProgress,
       );
       await widget.onSaved(File(widget.savePath));
       _saved = true;
-      text = gallerySaved
-          ? 'تم الحفظ في المكتبة والمعرض'
-          : 'تم الحفظ في المكتبة، وتعذّر الحفظ في المعرض';
+      text = 'تم الحفظ في مكتبة التطبيق';
     } catch (error) {
       text = 'تعذّر حفظ الفيديو: $error';
     } finally {
