@@ -6650,7 +6650,12 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
+  static const MethodChannel _playbackChannel = MethodChannel(
+    'download/background_playback',
+  );
+
   VideoPlayerController? c;
+  late Task currentTask;
   bool ready = false;
   bool failed = false;
   bool showUi = true;
@@ -6664,13 +6669,56 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _appResumed = true;
   bool _playerWakelock = false;
   bool _playbackServiceActive = false;
+  bool _changingTrack = false;
+  DateTime _lastPlaybackUpdate = DateTime.fromMillisecondsSinceEpoch(0);
+  bool? _lastPlaybackPlaying;
+  Future<void> _playbackSync = Future<void>.value();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    path = widget.task.path;
+    currentTask = widget.task;
+    path = currentTask.path;
+    _playbackChannel.setMethodCallHandler(_handleRemoteAction);
     unawaited(prepare());
+  }
+
+  Future<void> _handleRemoteAction(MethodCall call) async {
+    if (call.method != 'remoteAction') return;
+    final Object? arguments = call.arguments;
+    final String? action = arguments is String
+        ? arguments
+        : arguments is Map
+        ? arguments['action'] as String?
+        : null;
+    if (action == null || !mounted) return;
+    switch (action) {
+      case 'play':
+        if (!(c?.value.isPlaying ?? false)) await toggle();
+        return;
+      case 'pause':
+        if (c?.value.isPlaying ?? false) await toggle();
+        return;
+      case 'toggle':
+        await toggle();
+        return;
+      case 'next':
+        await _changeTrack(1);
+        return;
+      case 'previous':
+        await _changeTrack(-1);
+        return;
+      case 'seekTo':
+        final Object? positionMs = arguments is Map
+            ? arguments['positionMs']
+            : null;
+        if (positionMs is int) {
+          await c?.seekTo(Duration(milliseconds: positionMs));
+          schedule();
+        }
+        return;
+    }
   }
 
   @override
@@ -6710,15 +6758,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         );
         return;
       }
-      if (real != 'unknown' && real != widget.task.ext) {
+      if (real != 'unknown' && real != currentTask.ext) {
         final int dot = path.lastIndexOf('.');
         final String base = dot > store.dir.length
             ? path.substring(store.dir.length + 1, dot)
-            : safeName(widget.task.title);
+            : safeName(currentTask.title);
         final String np = await uniq(store.dir, base, real);
         await f.rename(np);
         path = np;
-        store.fixPath(widget.task, np, real);
+        store.fixPath(currentTask, np, real);
         f = File(np);
       }
       final String d =
@@ -6745,9 +6793,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       x.addListener(tick);
       await x.setLooping(loop);
+      await x.setPlaybackSpeed(speed);
       await x.play();
       _syncPlayerWakelock();
-      unawaited(_syncPlaybackService(true));
+      unawaited(_syncPlaybackService(true, force: true));
       if (!mounted) return;
       setState(() {
         ready = true;
@@ -6769,6 +6818,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void finishFail(String msg, String d) {
     if (!mounted) return;
+    if (_playbackServiceActive) unawaited(_stopPlaybackService());
     setState(() {
       fixing = false;
       failed = true;
@@ -6802,19 +6852,101 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }());
   }
 
-  Future<void> _syncPlaybackService(bool playing) async {
-    if (!Platform.isAndroid || _playbackServiceActive == playing) return;
-    _playbackServiceActive = playing;
-    try {
-      await const MethodChannel('download/background_playback')
-          .invokeMethod<void>(
-            playing ? 'playbackStart' : 'playbackStop',
-            playing ? <String, String>{'title': widget.task.title} : null,
-          );
-    } catch (e) {
-      _playbackServiceActive = !playing;
-      store.log('background playback service: $e');
+  Future<void> _syncPlaybackService(bool playing, {bool force = false}) {
+    if (!Platform.isAndroid && !Platform.isIOS) return Future<void>.value();
+    final DateTime now = DateTime.now();
+    if (!force &&
+        _lastPlaybackPlaying == playing &&
+        now.difference(_lastPlaybackUpdate) < const Duration(seconds: 1)) {
+      return _playbackSync;
     }
+    _lastPlaybackUpdate = now;
+    _lastPlaybackPlaying = playing;
+    final Map<String, Object> update = <String, Object>{
+      'title': currentTask.title,
+      'isPlaying': playing,
+      'positionMs': c?.value.position.inMilliseconds ?? 0,
+      'durationMs': c?.value.duration.inMilliseconds ?? 0,
+    };
+    _playbackSync = _playbackSync.then((_) async {
+      try {
+        if (!_playbackServiceActive) {
+          await _playbackChannel.invokeMethod<void>(
+            'playbackStart',
+            <String, String>{'title': currentTask.title},
+          );
+          _playbackServiceActive = true;
+        }
+        await _playbackChannel.invokeMethod<void>('playbackUpdate', update);
+      } catch (e) {
+        _playbackServiceActive = false;
+        store.log('background playback service: $e');
+      }
+    });
+    return _playbackSync;
+  }
+
+  Future<void> _stopPlaybackService() {
+    _lastPlaybackPlaying = null;
+    _playbackServiceActive = false;
+    _playbackSync = _playbackSync.then((_) async {
+      try {
+        await _playbackChannel.invokeMethod<void>('playbackStop');
+      } catch (e) {
+        store.log('stop background playback service: $e');
+      }
+    });
+    return _playbackSync;
+  }
+
+  List<Task> get _playableVideos => store.files
+      .where((Task task) => !task.audio && task.folder != '__trash')
+      .toList();
+
+  Future<void> _changeTrack(int direction) async {
+    if (_changingTrack) return;
+    final List<Task> videos = _playableVideos;
+    if (videos.length < 2) return;
+    final int index = videos.indexWhere(
+      (Task task) => task.id == currentTask.id,
+    );
+    if (index < 0) return;
+    final int nextIndex = (index + direction + videos.length) % videos.length;
+    final Task next = videos[nextIndex];
+    _changingTrack = true;
+    try {
+      final VideoPlayerController? old = c;
+      c = null;
+      old?.removeListener(tick);
+      if (old != null) await old.dispose();
+      if (!mounted) return;
+      setState(() {
+        currentTask = next;
+        path = next.path;
+        ready = false;
+        failed = false;
+        fixing = true;
+        showUi = true;
+        failMsg = '';
+        diag = '';
+      });
+      await prepare();
+    } finally {
+      _changingTrack = false;
+    }
+  }
+
+  Future<void> _exitPlayer() async {
+    if (Platform.isAndroid && (c?.value.isPlaying ?? false)) {
+      try {
+        await _playbackChannel.invokeMethod<void>('moveToBackground');
+      } catch (e) {
+        store.log('move playback to background: $e');
+      }
+      return;
+    }
+    if (full) toggleFull();
+    if (mounted) Navigator.of(context).pop();
   }
 
   void schedule() {
@@ -6834,6 +6966,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       await x.play();
       schedule();
     }
+    unawaited(_syncPlaybackService(x.value.isPlaying, force: true));
     if (mounted) setState(() {});
   }
 
@@ -6847,8 +6980,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _playbackChannel.setMethodCallHandler(null);
     hide?.cancel();
-    unawaited(_syncPlaybackService(false));
+    if (_playbackServiceActive) unawaited(_stopPlaybackService());
     final VideoPlayerController? old = c;
     c = null;
     old?.removeListener(tick);
@@ -6900,7 +7034,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
       const SizedBox(height: 16),
       Text(
-        widget.task.title,
+        currentTask.title,
         textAlign: TextAlign.center,
         maxLines: 3,
         style: const TextStyle(
@@ -6973,7 +7107,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           Expanded(
             child: TextButton(
               onPressed: () {
-                store.toTrash(widget.task);
+                store.toTrash(currentTask);
                 nav.pop();
               },
               child: const Text(
@@ -7017,7 +7151,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Widget topBar() {
-    final NavigatorState nav = Navigator.of(context);
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -7031,15 +7164,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         child: Row(
           children: <Widget>[
             IconButton(
-              onPressed: () {
-                if (full) toggleFull();
-                nav.pop();
-              },
+              onPressed: _exitPlayer,
               icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
             ),
             Expanded(
               child: Text(
-                widget.task.title,
+                currentTask.title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -7088,9 +7218,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Widget centerControls() {
     final bool playing = c?.value.isPlaying ?? false;
+    final bool canSwitchVideo = _playableVideos.length > 1;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
+        if (canSwitchVideo) ...<Widget>[
+          seekBtn(Icons.skip_previous_rounded, () => _changeTrack(-1)),
+          const SizedBox(width: 12),
+        ],
         seekBtn(Icons.replay_10_rounded, () => seekBy(-10)),
         const SizedBox(width: 24),
         GestureDetector(
@@ -7114,6 +7249,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         ),
         const SizedBox(width: 24),
         seekBtn(Icons.forward_10_rounded, () => seekBy(10)),
+        if (canSwitchVideo) ...<Widget>[
+          const SizedBox(width: 12),
+          seekBtn(Icons.skip_next_rounded, () => _changeTrack(1)),
+        ],
       ],
     );
   }
@@ -7247,7 +7386,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 30),
               child: Text(
-                widget.task.title,
+                currentTask.title,
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 style: const TextStyle(
@@ -7259,7 +7398,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             ),
             const SizedBox(height: 6),
             Text(
-              widget.task.quality,
+              currentTask.quality,
               style: const TextStyle(color: C.dim, fontSize: 11),
             ),
           ],
@@ -7277,7 +7416,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final double maxMs = math.max(1, dur.inMilliseconds).toDouble();
     final double posMs = math.min(pos.inMilliseconds.toDouble(), maxMs);
     final bool audioOnly =
-        widget.task.audio || (v != null && v.aspectRatio <= 0);
+        currentTask.audio || (v != null && v.aspectRatio <= 0);
+    final bool playing = v?.isPlaying ?? false;
 
     Widget body;
     if (fixing) {
@@ -7314,17 +7454,25 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
     }
 
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: ready
-            ? () {
-                setState(() => showUi = !showUi);
-                if (showUi) schedule();
-              }
-            : null,
-        child: body,
+    return PopScope<void>(
+      canPop: !(Platform.isAndroid && playing),
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop && Platform.isAndroid && playing) {
+          unawaited(_exitPlayer());
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: ready
+              ? () {
+                  setState(() => showUi = !showUi);
+                  if (showUi) schedule();
+                }
+              : null,
+          child: body,
+        ),
       ),
     );
   }
