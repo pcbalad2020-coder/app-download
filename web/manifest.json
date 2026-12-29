@@ -1,11 +1,11 @@
 {
-    "name": "download",
-    "short_name": "download",
+    "name": "KM2 MUSIC",
+    "short_name": "KM2 MUSIC",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "KM2 MUSIC — مقاطعك المفضلة في مكان واحد.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

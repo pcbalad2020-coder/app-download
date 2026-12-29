@@ -169,7 +169,14 @@ class LaqtaService {
         transferHints: <TransferHint>{TransferHint.largeFile},
         displayName: filename,
       );
-      final int total = await task.expectedFileSize();
+      var total = -1;
+      try {
+        total = await task.expectedFileSize();
+      } catch (error) {
+        debugPrint(
+          'Unable to check expected file size before download: $error',
+        );
+      }
       onProgress?.call(0, total);
       final Transfer transfer = await FileDownloader().transfers.getOrStart(
         task,

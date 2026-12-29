@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════════════════════════════════
-//  lib/main.dart — طرب v17
+//  lib/main.dart — KM2 MUSIC v17
 //  Ctrl+A → Delete → الصق هذا الملف كله → Ctrl+S
 //
 //  إصلاح المشاكل:
@@ -821,7 +821,7 @@ class TarabApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'طرب',
+      title: 'KM2 MUSIC',
       debugShowCheckedModeBanner: false,
       navigatorKey: navKey,
       scaffoldMessengerKey: msgKey,
@@ -881,123 +881,69 @@ class _LogoPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Offset mid = Offset(size.width / 2, size.height / 2);
-    final double r = s / 2;
-    final Rect full = Rect.fromLTWH(0, 0, size.width, size.height);
-
-    final Paint wavePaint = Paint();
-    wavePaint.style = PaintingStyle.stroke;
-    wavePaint.strokeWidth = 2.2;
-    wavePaint.strokeCap = StrokeCap.round;
-    wavePaint.shader = const LinearGradient(colors: C.wave).createShader(full);
-
-    for (int side = -1; side <= 1; side += 2) {
-      final Path p = Path();
-      double x = mid.dx + side * (r + 6);
-      p.moveTo(x, mid.dy);
-      for (int i = 0; i < 26; i++) {
-        final double ph = t * 2 * math.pi + i * 0.7;
-        final double base = i % 5 == 0 ? 0.42 : 0.18;
-        final double amp =
-            base * s * (0.45 + 0.55 * (0.5 + 0.5 * math.sin(ph)));
-        x += side * (s * 0.045);
-        p.lineTo(x, mid.dy + (i.isEven ? -amp : amp) * 0.5);
-        p.lineTo(x, mid.dy);
-      }
-      canvas.drawPath(p, wavePaint);
-    }
-
-    final Paint white = Paint();
-    white.color = Colors.white;
-    canvas.drawCircle(mid, r, white);
-
-    final Paint ring = Paint();
-    ring.color = op(C.cyan, .5);
-    ring.style = PaintingStyle.stroke;
-    ring.strokeWidth = 1.4;
-    canvas.drawCircle(mid, r, ring);
-
-    final Paint arc = Paint();
-    arc.color = C.teal;
-    arc.style = PaintingStyle.stroke;
-    arc.strokeWidth = r * 0.14;
-    arc.strokeCap = StrokeCap.round;
-    canvas.drawArc(
-      Rect.fromCircle(center: mid, radius: r * 0.62),
-      math.pi * 1.08,
-      math.pi * 0.84,
-      false,
-      arc,
+    final double width = size.width;
+    final double height = size.height;
+    final Rect badge = Rect.fromLTWH(
+      width * 0.08,
+      height * 0.12,
+      width * 0.84,
+      height * 0.76,
     );
+    final RRect rounded = RRect.fromRectAndRadius(
+      badge,
+      Radius.circular(height * 0.2),
+    );
+    final Paint background = Paint()
+      ..shader = const LinearGradient(
+        colors: <Color>[Color(0xFF103B50), Color(0xFF151B3D)],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(badge);
+    canvas.drawRRect(rounded, background);
 
-    final Paint tealFill = Paint();
-    tealFill.color = C.teal;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: mid.translate(-r * 0.6, r * 0.06),
-          width: r * 0.24,
-          height: r * 0.42,
+    final Paint border = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(1.2, s * 0.035)
+      ..color = op(C.cyan, 0.55 + 0.2 * math.sin(t * math.pi * 2));
+    canvas.drawRRect(rounded, border);
+
+    final TextPainter logo = TextPainter(
+      text: TextSpan(
+        text: 'KM2',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: s * 0.49,
+          fontWeight: FontWeight.w900,
+          letterSpacing: s * 0.015,
         ),
-        Radius.circular(r * 0.1),
       ),
-      tealFill,
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: mid.translate(r * 0.6, r * 0.06),
-          width: r * 0.24,
-          height: r * 0.42,
-        ),
-        Radius.circular(r * 0.1),
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.center,
+    )..layout(maxWidth: badge.width);
+    logo.paint(
+      canvas,
+      Offset(
+        badge.center.dx - logo.width / 2,
+        badge.center.dy - logo.height / 2,
       ),
-      tealFill,
     );
 
-    final Paint dark = Paint();
-    dark.color = const Color(0xFF0B3B45);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: mid.translate(0, -r * 0.05),
-          width: r * 1.02,
-          height: r * 0.3,
-        ),
-        Radius.circular(r * 0.12),
-      ),
-      dark,
+    final Paint note = Paint()
+      ..color = C.cyan
+      ..strokeWidth = math.max(1.2, s * 0.045)
+      ..strokeCap = StrokeCap.round;
+    final double noteX = badge.right - height * 0.17;
+    final double noteY = badge.top + height * 0.17;
+    canvas.drawLine(
+      Offset(noteX, noteY),
+      Offset(noteX, noteY + height * 0.12),
+      note,
     );
-
-    final Paint lens = Paint();
-    lens.color = C.cyan;
-    canvas.drawCircle(mid.translate(-r * 0.24, -r * 0.05), r * 0.1, lens);
-    canvas.drawCircle(mid.translate(r * 0.24, -r * 0.05), r * 0.1, lens);
-
-    final Paint moustache = Paint();
-    moustache.color = const Color(0xFF0B3B45);
-    moustache.style = PaintingStyle.stroke;
-    moustache.strokeWidth = r * 0.13;
-    moustache.strokeCap = StrokeCap.round;
-    final Path mo = Path();
-    mo.moveTo(mid.dx - r * 0.3, mid.dy + r * 0.34);
-    mo.quadraticBezierTo(
-      mid.dx,
-      mid.dy + r * 0.56,
-      mid.dx + r * 0.3,
-      mid.dy + r * 0.34,
+    canvas.drawCircle(
+      Offset(noteX - height * 0.035, noteY + height * 0.13),
+      height * 0.035,
+      note,
     );
-    canvas.drawPath(mo, moustache);
-
-    final Paint dots = Paint();
-    dots.color = op(C.teal, .8);
-    for (int i = 0; i < 5; i++) {
-      canvas.drawCircle(
-        mid.translate(-r * 0.28 + i * r * 0.14, -r * 0.42),
-        r * 0.045,
-        dots,
-      );
-    }
   }
 
   @override
@@ -1354,66 +1300,24 @@ class Source {
 const List<Source> kSources = <Source>[
   Source(
     'يوتيوب',
-    'https://m.youtube.com',
-    'شغّل ثم نزّل',
+    'https://m.youtube.com/shorts',
+    'مقاطع Shorts',
     Icons.play_circle_fill_rounded,
     <Color>[Color(0xFFFF0033), Color(0xFF9E0019)],
   ),
   Source(
     'انستجرام',
-    'https://www.instagram.com',
-    'ريلز ومنشورات',
+    'https://www.instagram.com/reels/',
+    'ريلز Instagram',
     Icons.camera_alt_rounded,
     <Color>[Color(0xFFF58529), Color(0xFFDD2A7B)],
   ),
   Source(
     'تيك توك',
-    'https://www.tiktok.com',
-    'مقاطع قصيرة',
+    'https://www.tiktok.com/foryou',
+    'مقاطع For You',
     Icons.music_note_rounded,
     <Color>[Color(0xFF25F4EE), Color(0xFFFE2C55)],
-  ),
-  Source(
-    'فيسبوك',
-    'https://m.facebook.com',
-    'فيديو وريلز',
-    Icons.facebook_rounded,
-    <Color>[Color(0xFF1877F2), Color(0xFF0B4FBF)],
-  ),
-  Source(
-    'إكس',
-    'https://x.com',
-    'مقاطع التغريدات',
-    Icons.close_rounded,
-    <Color>[Color(0xFF3A3A3A), Color(0xFF000000)],
-  ),
-  Source(
-    'ساوند كلاود',
-    'https://soundcloud.com',
-    'صوتيات',
-    Icons.cloud_rounded,
-    <Color>[Color(0xFFFF7700), Color(0xFFFF3300)],
-  ),
-  Source(
-    'ديلي موشن',
-    'https://www.dailymotion.com',
-    'فيديو',
-    Icons.ondemand_video_rounded,
-    <Color>[Color(0xFF0066DC), Color(0xFF003C8F)],
-  ),
-  Source(
-    'فيميو',
-    'https://vimeo.com',
-    'جودة عالية',
-    Icons.videocam_rounded,
-    <Color>[Color(0xFF1AB7EA), Color(0xFF0E7FA8)],
-  ),
-  Source(
-    'ريديت',
-    'https://www.reddit.com',
-    'مقاطع مدمجة',
-    Icons.forum_rounded,
-    <Color>[Color(0xFFFF4500), Color(0xFFB33000)],
   ),
 ];
 
@@ -2261,7 +2165,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         await const MethodChannel('download/background_playback')
             .invokeMethod<void>(
               active ? 'downloadStart' : 'downloadStop',
-              active ? <String, String>{'title': 'تنزيلات طرب'} : null,
+              active ? <String, String>{'title': 'KM2 MUSIC'} : null,
             );
         _androidDownloadServiceActive = active;
       } catch (e) {
@@ -4471,24 +4375,36 @@ class _SourcesPageState extends State<SourcesPage> {
       snack('اكتب كلمة أو الصق رابطًا', ic: Icons.search_rounded, col: C.amber);
       return;
     }
-    if (RegExp(r'^https?://').hasMatch(t)) {
+    final bool hasWebScheme = RegExp(
+      r'^https?://',
+      caseSensitive: false,
+    ).hasMatch(t);
+    final bool looksLikeUrl = RegExp(
+      r'^(?:[\w-]+\.)+[a-zA-Z]{2,}(?::\d+)?(?:[/?#].*)?$',
+    ).hasMatch(t);
+    if (hasWebScheme || looksLikeUrl) {
+      final String url = hasWebScheme ? t : 'https://$t';
       if (RegExp(
         r'\.(mp4|m4a|webm|mov|m4v|mp3)(\?|$)',
         caseSensitive: false,
-      ).hasMatch(t)) {
+      ).hasMatch(url)) {
         unawaited(
-          store.direct(t, 'وسائط ${DateTime.now().millisecondsSinceEpoch}'),
+          store.direct(url, 'وسائط ${DateTime.now().millisecondsSinceEpoch}'),
         );
         return;
       }
-      if (t.toLowerCase().contains('.m3u8')) {
+      if (url.toLowerCase().contains('.m3u8')) {
         unawaited(
-          store.hlsTask(t, 'بث ${DateTime.now().millisecondsSinceEpoch}', null),
+          store.hlsTask(
+            url,
+            'بث ${DateTime.now().millisecondsSinceEpoch}',
+            null,
+          ),
         );
         return;
       }
       if (!mounted) return;
-      open(t);
+      open(url);
     } else {
       if (!mounted) return;
       open('https://www.google.com/search?q=${Uri.encodeComponent(t)}');
@@ -4782,7 +4698,7 @@ class _SourcesPageState extends State<SourcesPage> {
                   unawaited(
                     Clipboard.setData(
                       ClipboardData(
-                        text: 'طرب — حمّل الصوت والفيديو بسرعة من كل المصادر.',
+                        text: 'KM2 MUSIC — مقاطعك المفضلة في مكان واحد.',
                       ),
                     ),
                   );
@@ -4873,7 +4789,7 @@ class _SourcesPageState extends State<SourcesPage> {
                     textInputAction: TextInputAction.search,
                     style: const TextStyle(fontSize: 13),
                     decoration: const InputDecoration(
-                      hintText: 'ابحث في جوجل أو أدخل رابطًا',
+                      hintText: 'الصق رابط فيديو أو أدخله مباشرة',
                       hintStyle: TextStyle(color: C.dim, fontSize: 12.5),
                       suffixIcon: Icon(
                         Icons.search_rounded,
@@ -4897,14 +4813,12 @@ class _SourcesPageState extends State<SourcesPage> {
               bigBtn('يوتيوب', Icons.play_arrow_rounded, const <Color>[
                 Color(0xFFFF0033),
                 Color(0xFFB3001B),
-              ], () => open('https://m.youtube.com')),
+              ], () => open('https://m.youtube.com/shorts')),
               const SizedBox(width: 10),
-              bigBtn(
-                'ترندات',
-                Icons.local_fire_department_rounded,
-                const <Color>[Color(0xFFFF7A18), Color(0xFFE23A4E)],
-                () => open('https://m.youtube.com/feed/trending'),
-              ),
+              bigBtn('ريلز إنستا', Icons.camera_alt_rounded, const <Color>[
+                Color(0xFFFF7A18),
+                Color(0xFFE23A4E),
+              ], () => open('https://www.instagram.com/reels/')),
             ],
           ),
           const SizedBox(height: 14),
@@ -4984,7 +4898,7 @@ class HelpSheet extends StatelessWidget {
           Icon(Icons.help_outline_rounded, color: C.cyan, size: 22),
           SizedBox(width: 8),
           Text(
-            'كيف تستخدم طرب',
+            'كيف تستخدم KM2 MUSIC',
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900),
           ),
         ],
@@ -4993,7 +4907,7 @@ class HelpSheet extends StatelessWidget {
       step(
         '١',
         'افتح المصدر',
-        'اضغط يوتيوب أو أي منصة، أو الصق رابطًا في شريط البحث.',
+        'اختر يوتيوب أو إنستجرام أو تيك توك، أو الصق رابط المقطع مباشرة.',
       ),
       step(
         '٢',
@@ -6529,7 +6443,7 @@ class MorePage extends StatelessWidget {
               const SizedBox(height: 6),
               const Center(
                 child: Text(
-                  'طرب',
+                  'KM2 MUSIC',
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
                 ),
               ),
