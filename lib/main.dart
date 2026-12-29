@@ -28,18 +28,35 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:dio/dio.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:background_downloader/background_downloader.dart' as bd;
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:video_player/video_player.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
-import 'download_api.dart';
+
+import 'laqta_service.dart';
 
 const String uaMobile =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isAndroid || Platform.isIOS) {
+    try {
+      bd.FileDownloader().configureNotification(
+        running: const bd.TaskNotification('جارٍ التنزيل', '{filename}'),
+        complete: const bd.TaskNotification('اكتمل التنزيل', '{filename}'),
+        error: const bd.TaskNotification('تعذّر التنزيل', '{filename}'),
+        paused: const bd.TaskNotification('التنزيل متوقف مؤقتًا', '{filename}'),
+        progressBar: true,
+      );
+      await bd.FileDownloader().start(autoCleanDatabase: true);
+    } catch (e) {
+      store.log('background downloader: $e');
+    }
+  }
   try {
     await store.init();
   } catch (e) {
@@ -1150,8 +1167,6 @@ class Probe {
 class Task {
   String id, title, url, path, quality, ext, folder;
   String? audioUrl, thumb, referer, error, mime;
-  String? serverJobId;
-  String? serverFormatId;
   final List<Conn> conns = <Conn>[];
   final List<Conn> aConns = <Conn>[];
   int vTotal, aTotal, durSec, segCount, segIndex;
@@ -1176,8 +1191,6 @@ class Task {
     this.thumb,
     this.referer,
     this.mime,
-    this.serverJobId,
-    this.serverFormatId,
     this.vTotal = -1,
     this.aTotal = -1,
     this.durSec = 0,
@@ -1259,8 +1272,6 @@ class Task {
       'thumb': thumb,
       'referer': referer,
       'mime': mime,
-      'serverJobId': serverJobId,
-      'serverFormatId': serverFormatId,
       'vTotal': vTotal,
       'aTotal': aTotal,
       'durSec': durSec,
@@ -1291,8 +1302,6 @@ class Task {
       thumb: j['thumb'] as String?,
       referer: j['referer'] as String?,
       mime: j['mime'] as String?,
-      serverJobId: j['serverJobId'] as String?,
-      serverFormatId: j['serverFormatId'] as String?,
       vTotal: (j['vTotal'] ?? -1) as int,
       aTotal: (j['aTotal'] ?? -1) as int,
       durSec: (j['durSec'] ?? 0) as int,
@@ -1428,7 +1437,7 @@ const List<List<String>> kPromos = <List<String>>[
 
 // ══════════════════ المتجر ══════════════════
 
-class Store extends ChangeNotifier {
+class Store extends ChangeNotifier with WidgetsBindingObserver {
   Dio? _d;
   Dio get dio {
     return _d ??= Dio(
@@ -1454,6 +1463,11 @@ class Store extends ChangeNotifier {
   Timer? _tick;
   Timer? _saveT;
   bool _wl = false;
+  bool _appResumed = true;
+  bool _androidDownloadServiceActive = false;
+  Future<void> _androidServiceSync = Future<void>.value();
+  final Map<String, Set<bd.Transfer>> _iosTransfers =
+      <String, Set<bd.Transfer>>{};
 
   int connections = 6;
   int chunkKB = 1024;
@@ -1513,6 +1527,7 @@ class Store extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tick?.cancel();
     _saveT?.cancel();
     _d?.close();
@@ -1520,6 +1535,7 @@ class Store extends ChangeNotifier {
   }
 
   Future<void> init() async {
+    WidgetsBinding.instance.addObserver(this);
     final Directory s = await getApplicationSupportDirectory();
     meta = '${s.path}/tarab.json';
     final Directory base = Platform.isAndroid
@@ -1590,6 +1606,13 @@ class Store extends ChangeNotifier {
       }
       if (any) notifyListeners();
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    final bool anyRunning = tasks.any((Task task) => task.running);
+    unawaited(_wake(wakeLock && _appResumed && anyRunning));
   }
 
   void save() {
@@ -2101,58 +2124,6 @@ class Store extends ChangeNotifier {
       );
     }
 
-    if (downloadApi.isConfigured) {
-      try {
-        final Map<String, dynamic> info = await downloadApi.inspect(c.page);
-        final List<dynamic> formats = info['formats'] as List<dynamic>? ?? <dynamic>[];
-        Map<String, dynamic>? selected;
-
-        if (o.isAudio) {
-          for (final dynamic raw in formats) {
-            final Map<String, dynamic> f = Map<String, dynamic>.from(raw as Map);
-            if (f['has_video'] != true && f['has_audio'] == true) {
-              selected = f;
-              break;
-            }
-          }
-        } else {
-          final int wantedHeight = o.height;
-          Map<String, dynamic>? closest;
-          int closestDistance = 1 << 30;
-          for (final dynamic raw in formats) {
-            final Map<String, dynamic> f = Map<String, dynamic>.from(raw as Map);
-            if (f['has_video'] != true) continue;
-            final int height = (f['height'] as num?)?.toInt() ?? 0;
-            final int distance = (height - wantedHeight).abs();
-            if (distance < closestDistance) {
-              closestDistance = distance;
-              closest = f;
-            }
-          }
-          selected = closest;
-        }
-
-        final String? formatId = selected?['format_id'] as String?;
-        if (formatId != null && formatId.isNotEmpty) {
-          final bool mergeAudio = !o.isAudio &&
-              selected?['has_audio'] != true &&
-              (audio != null || true);
-          final String jobId = await downloadApi.createJob(
-            url: c.page,
-            formatId: formatId,
-            audioOnly: o.isAudio,
-            mergeAudio: mergeAudio,
-            filename: base,
-          );
-          t.serverJobId = jobId;
-          t.serverFormatId = formatId;
-          t.quality = '${o.label} · خادم آمن';
-        }
-      } catch (error) {
-        log('خادم التنزيل غير متاح، تم تفعيل التنزيل المباشر: $error');
-      }
-    }
-
     tasks.insert(0, t);
     save();
     if (autoStart) {
@@ -2200,6 +2171,30 @@ class Store extends ChangeNotifier {
       act: 'التنزيلات',
       onAct: () => tabIdx.value = 1,
     );
+  }
+
+  Future<void> addSavedVideo(File file, String sourceUrl, String title) async {
+    if (!await file.exists()) {
+      throw StateError('ملف الفيديو المحفوظ غير موجود');
+    }
+    final int size = await file.length();
+    if (size == 0) throw StateError('ملف الفيديو المحفوظ فارغ');
+    tasks.insert(
+      0,
+      Task(
+        id: nid(),
+        title: title,
+        url: sourceUrl,
+        path: file.path,
+        quality: 'لقطة',
+        ext: 'mp4',
+        vTotal: size,
+        state: TS.done,
+        finished: DateTime.now(),
+      ),
+    );
+    save();
+    notifyListeners();
   }
 
   Future<void> hlsTask(String url, String title, String? ref) async {
@@ -2253,8 +2248,26 @@ class Store extends ChangeNotifier {
     for (final Task t in tasks) {
       if (t.running) anyRunning = true;
     }
-    unawaited(_wake(wakeLock && anyRunning));
+    unawaited(_wake(wakeLock && _appResumed && anyRunning));
+    _syncAndroidDownloadService(anyRunning);
     notifyListeners();
+  }
+
+  void _syncAndroidDownloadService(bool active) {
+    if (!Platform.isAndroid || active == _androidDownloadServiceActive) return;
+    _androidServiceSync = _androidServiceSync.then((_) async {
+      if (active == _androidDownloadServiceActive) return;
+      try {
+        await const MethodChannel('download/background_playback')
+            .invokeMethod<void>(
+              active ? 'downloadStart' : 'downloadStop',
+              active ? <String, String>{'title': 'تنزيلات طرب'} : null,
+            );
+        _androidDownloadServiceActive = active;
+      } catch (e) {
+        log('background download service: $e');
+      }
+    });
   }
 
   Future<void> _wake(bool on) async {
@@ -2286,69 +2299,9 @@ class Store extends ChangeNotifier {
     }
   }
 
-  Future<void> runServer(Task t) async {
-    final String jobId = t.serverJobId!;
-    t.token = CancelToken();
-    t.assembling = true;
-    notifyListeners();
-
-    while (!t.stopReq && !t.removed) {
-      if (t.token?.isCancelled == true) throw DioException(
-        requestOptions: RequestOptions(path: 'server-job'),
-        type: DioExceptionType.cancel,
-      );
-
-      final Map<String, dynamic> status = await downloadApi.getJob(jobId);
-      final String state = (status['state'] as String?) ?? 'queued';
-      final num progress = (status['progress'] as num?) ?? 0;
-      t.speed = (status['speed'] as num?)?.toDouble() ?? 0;
-      t.vTotal = (status['total_bytes'] as num?)?.toInt() ?? t.vTotal;
-      t.lastTick = (status['downloaded_bytes'] as num?)?.toInt() ?? t.lastTick;
-      t.quality = state == 'processing'
-          ? 'خادم: دمج الوسائط'
-          : '${progress * 100.0 >= 1 ? (progress * 100).toStringAsFixed(0) : 0}% · خادم التحميل';
-      notifyListeners();
-
-      if (state == 'failed') {
-        throw (status['error'] as String?)?.isNotEmpty == true
-            ? status['error'] as String
-            : 'فشل خادم التنزيل.';
-      }
-      if (state == 'cancelled') {
-        throw 'stop';
-      }
-      if (state == 'completed') {
-        await downloadApi.downloadJob(
-          id: jobId,
-          savePath: t.path,
-          cancelToken: t.token!,
-          onProgress: (int received, int total) {
-            t.lastTick = received;
-            t.vTotal = total > 0 ? total : t.vTotal;
-            notifyListeners();
-          },
-        );
-        await deleteJobFile(jobId);
-        t.assembling = false;
-        return;
-      }
-      await Future<void>.delayed(const Duration(seconds: 2));
-    }
-    await downloadApi.deleteJob(jobId);
-    throw 'stop';
-  }
-
-  Future<void> deleteJobFile(String jobId) async {
-    try {
-      await downloadApi.deleteFile(jobId);
-    } catch (_) {}
-  }
-
   Future<void> run(Task t) async {
     try {
-      if (t.serverJobId != null) {
-        await runServer(t);
-      } else if (t.hls) {
+      if (t.hls) {
         await runHls(t);
       } else if (t.merge) {
         await runMerge(t);
@@ -2397,9 +2350,6 @@ class Store extends ChangeNotifier {
           (e is DioException && e.type == DioExceptionType.cancel);
       if (cancelled) {
         t.state = TS.pause;
-        if (t.serverJobId != null) {
-          unawaited(downloadApi.deleteJob(t.serverJobId!).catchError((_) {}));
-        }
       } else {
         t.state = TS.fail;
         t.error = errText(e);
@@ -2459,6 +2409,116 @@ class Store extends ChangeNotifier {
     t.aConns.clear();
   }
 
+  Future<void> _grabIosInBackground(
+    Task t,
+    String url,
+    String out,
+    List<Conn> conns,
+    bool isAudio,
+  ) async {
+    if (t.stopReq || t.removed) throw 'stop';
+
+    final (bd.BaseDirectory baseDirectory, String directory, String filename) =
+        await bd.Task.split(filePath: out);
+    final String suffix = isAudio ? 'audio' : 'video';
+    final bd.DownloadTask task = bd.DownloadTask(
+      taskId: '${t.id}-$suffix',
+      url: url,
+      filename: filename,
+      directory: directory,
+      baseDirectory: baseDirectory,
+      headers: hdr(t),
+      retries: retries.clamp(0, 10),
+      allowPause: true,
+      updates: bd.Updates.statusAndProgress,
+      transferHints: <bd.TransferHint>{bd.TransferHint.largeFile},
+      displayName: t.title,
+    );
+    final bd.Transfer transfer = await bd.FileDownloader().transfers.getOrStart(
+      task,
+    );
+    final Set<bd.Transfer> activeTransfers = _iosTransfers.putIfAbsent(
+      t.id,
+      () => <bd.Transfer>{},
+    );
+    activeTransfers.add(transfer);
+
+    int total = isAudio ? t.aTotal : t.vTotal;
+    if (conns.isEmpty) {
+      conns.add(Conn(0, 0, total > 0 ? total - 1 : -1, 0));
+    } else {
+      conns
+        ..clear()
+        ..add(Conn(0, 0, total > 0 ? total - 1 : -1, 0));
+    }
+
+    final Completer<void> stopped = Completer<void>();
+    void stopOnStatusChange() {
+      if ((t.stopReq ||
+              t.removed ||
+              transfer.status == bd.TaskStatus.paused ||
+              transfer.status == bd.TaskStatus.canceled) &&
+          !stopped.isCompleted) {
+        stopped.complete();
+      }
+    }
+
+    final StreamSubscription<bd.TaskProgressUpdate> progressSubscription =
+        transfer.progressUpdates.listen((bd.TaskProgressUpdate update) {
+          if (update.expectedFileSize > 0) {
+            total = update.expectedFileSize;
+            if (isAudio) {
+              t.aTotal = total;
+            } else {
+              t.vTotal = total;
+            }
+            conns.first.end = total - 1;
+          }
+          if (total > 0 && update.progress >= 0) {
+            conns.first.done = (total * update.progress).round().clamp(
+              0,
+              total,
+            );
+          }
+          if (update.networkSpeed >= 0) {
+            t.speed = update.networkSpeed * 1024 * 1024;
+          }
+          notifyListeners();
+        });
+    transfer.statusNotifier.addListener(stopOnStatusChange);
+
+    try {
+      if (transfer.status == bd.TaskStatus.paused) {
+        await transfer.resume();
+      }
+      final File downloaded = await Future.any<File>(<Future<File>>[
+        transfer.file,
+        stopped.future.then<File>((_) => throw 'stop'),
+      ]);
+      if (t.stopReq || t.removed) throw 'stop';
+      final String expectedPath = File(out).absolute.path;
+      if (downloaded.absolute.path != expectedPath) {
+        await downloaded.copy(out);
+      }
+      final int actualSize = await File(out).length();
+      total = actualSize;
+      if (isAudio) {
+        t.aTotal = actualSize;
+      } else {
+        t.vTotal = actualSize;
+      }
+      conns.first
+        ..end = actualSize - 1
+        ..done = actualSize;
+    } finally {
+      transfer.statusNotifier.removeListener(stopOnStatusChange);
+      await progressSubscription.cancel();
+      activeTransfers.remove(transfer);
+      if (activeTransfers.isEmpty) _iosTransfers.remove(t.id);
+      if (!stopped.isCompleted) stopped.complete();
+    }
+  }
+
   Future<void> grab(
     Task t,
     String url,
@@ -2467,6 +2527,10 @@ class Store extends ChangeNotifier {
     bool isAudio, {
     int? conc,
   }) async {
+    if (Platform.isIOS) {
+      await _grabIosInBackground(t, url, out, conns, isAudio);
+      return;
+    }
     final int want = conc ?? connections;
     int total = isAudio ? t.aTotal : t.vTotal;
     bool ranges = false;
@@ -2766,6 +2830,21 @@ class Store extends ChangeNotifier {
     return r.data ?? '';
   }
 
+  Future<void> _stopIosTransfers(String id, {required bool cancel}) async {
+    final Set<bd.Transfer> transfers = _iosTransfers[id] ?? <bd.Transfer>{};
+    for (final bd.Transfer transfer in transfers.toList()) {
+      try {
+        if (cancel) {
+          await transfer.cancel();
+        } else {
+          await transfer.pause();
+        }
+      } catch (e) {
+        log('background transfer control: $e');
+      }
+    }
+  }
+
   void pause(Task t) {
     if (t.state == TS.queued) {
       t.state = TS.pause;
@@ -2773,6 +2852,7 @@ class Store extends ChangeNotifier {
       t.stopReq = true;
       t.state = TS.pause;
       t.token?.cancel();
+      unawaited(_stopIosTransfers(t.id, cancel: false));
     }
     t.speed = 0;
     save();
@@ -2809,6 +2889,7 @@ class Store extends ChangeNotifier {
     t.token?.cancel();
     tasks.remove(t);
     unawaited(() async {
+      await _stopIosTransfers(t.id, cancel: true);
       final List<String> paths = <String>[
         t.path,
         '${t.path}.video',
@@ -3315,6 +3396,28 @@ bool isVideoPage(String u) {
       l.contains('vimeo.com/');
 }
 
+bool isLaqtaLink(String u) {
+  final String h = Uri.tryParse(u)?.host ?? '';
+  return <String>[
+    'youtube.com',
+    'youtu.be',
+    'tiktok.com',
+    'instagram.com',
+  ].any((String d) => h == d || h.endsWith('.$d'));
+}
+
+bool isTikTokAppLink(String url) {
+  final Uri? uri = Uri.tryParse(url);
+  if (uri == null) return false;
+  final String scheme = uri.scheme.toLowerCase();
+  return scheme.startsWith('snssdk') ||
+      scheme == 'tiktok' ||
+      scheme == 'aweme' ||
+      (scheme == 'intent' &&
+          (uri.host.toLowerCase().contains('aweme') ||
+              url.toLowerCase().contains('tiktok')));
+}
+
 class BrowserHost extends StatefulWidget {
   final String url;
   const BrowserHost(this.url, {super.key});
@@ -3328,6 +3431,13 @@ class _BrowserHostState extends State<BrowserHost> {
   String cur = '';
   int prog = 0;
   bool probing = false;
+  bool downloading = false;
+  int downloadReceived = 0;
+  int downloadTotal = -1;
+  double downloadSpeed = 0;
+  DateTime? _downloadSampleAt;
+  DateTime? _downloadLastPaint;
+  int _downloadSampleBytes = 0;
   bool asked = false;
   String probedFor = '';
   Timer? probeTimer;
@@ -3352,6 +3462,7 @@ class _BrowserHostState extends State<BrowserHost> {
           onProgress: onProgress,
           onUrlChange: onUrlChange,
           onPageFinished: onPageFinished,
+          onNavigationRequest: onNavigationRequest,
         ),
       );
       c = w;
@@ -3364,6 +3475,10 @@ class _BrowserHostState extends State<BrowserHost> {
   }
 
   void onPageStarted(String u) {
+    if (isTikTokAppLink(u)) {
+      stopProbe();
+      return;
+    }
     if (!mounted) return;
     setState(() {
       cur = u;
@@ -3379,6 +3494,10 @@ class _BrowserHostState extends State<BrowserHost> {
 
   void onUrlChange(UrlChange x) {
     final String u = x.url ?? '';
+    if (isTikTokAppLink(u)) {
+      stopProbe();
+      return;
+    }
     if (!mounted) return;
     setState(() {
       cur = u;
@@ -3392,9 +3511,22 @@ class _BrowserHostState extends State<BrowserHost> {
   }
 
   void onPageFinished(String u) {
+    if (isTikTokAppLink(u)) {
+      stopProbe();
+      return;
+    }
     unawaited(c?.runJavaScript(kSniff) ?? Future<void>.value());
     if (mounted) setState(() => prog = 100);
     if (isVideoPage(u) && !asked) startProbe();
+  }
+
+  NavigationDecision onNavigationRequest(NavigationRequest request) {
+    if (isTikTokAppLink(request.url)) {
+      stopProbe();
+      store.log('blocked TikTok app deep link: ${request.url}');
+      return NavigationDecision.prevent;
+    }
+    return NavigationDecision.navigate;
   }
 
   void onMsg(JavaScriptMessage m) {
@@ -3415,6 +3547,7 @@ class _BrowserHostState extends State<BrowserHost> {
 
   void startProbe() {
     stopProbe();
+    if (isLaqtaLink(cur)) return;
     if (!mounted) return;
     setState(() => probing = true);
     probeTimer = Timer(const Duration(seconds: 20), () {
@@ -3465,6 +3598,119 @@ class _BrowserHostState extends State<BrowserHost> {
     }
   }
 
+  void updateDownloadProgress(int received, int total) {
+    final DateTime now = DateTime.now();
+    final DateTime? sampledAt = _downloadSampleAt;
+    final Duration elapsed = sampledAt == null
+        ? Duration.zero
+        : now.difference(sampledAt);
+    final bool completed = total > 0 && received >= total;
+    final bool totalChanged = total != downloadTotal;
+    if (!totalChanged &&
+        !completed &&
+        _downloadLastPaint != null &&
+        now.difference(_downloadLastPaint!).inMilliseconds < 300) {
+      return;
+    }
+
+    final double speed = elapsed.inMilliseconds <= 0
+        ? downloadSpeed
+        : math
+              .max(
+                0,
+                (received - _downloadSampleBytes) /
+                    (elapsed.inMilliseconds / 1000),
+              )
+              .toDouble();
+    _downloadSampleAt = now;
+    _downloadSampleBytes = received;
+    _downloadLastPaint = now;
+    if (mounted) {
+      setState(() {
+        downloadReceived = received;
+        downloadTotal = total;
+        downloadSpeed = speed;
+      });
+    }
+  }
+
+  Widget downloadProgressView() {
+    final bool knownTotal = downloadTotal > 0;
+    final double? value = knownTotal
+        ? (downloadReceived / downloadTotal).clamp(0.0, 1.0)
+        : null;
+    final int percent = value == null ? 0 : (value * 100).round();
+    final String status = downloadReceived == 0
+        ? 'جارٍ تجهيز رابط التحميل…'
+        : knownTotal
+        ? 'جارٍ التحميل — $percent%'
+        : 'جارٍ التحميل — ${fSize(downloadReceived)}';
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: dec(color: C.card, r: 12),
+        child: Column(
+          children: [
+            Text(
+              status,
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 7),
+            LinearProgressIndicator(value: value, minHeight: 4),
+            const SizedBox(height: 5),
+            Text(
+              knownTotal
+                  ? '${fSize(downloadReceived)} من ${fSize(downloadTotal)}  •  المتبقي ${fEta(downloadSpeed, downloadTotal - downloadReceived)}'
+                  : '${fSize(downloadReceived)}  •  ${fSpeed(downloadSpeed)}',
+              style: const TextStyle(color: C.dim, fontSize: 10),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> downloadLink() async {
+    if (downloading) return;
+    final String link = urlC.text.trim();
+    if (link.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('أدخل رابطًا أولًا')));
+      return;
+    }
+
+    setState(() {
+      downloading = true;
+      downloadReceived = 0;
+      downloadTotal = -1;
+      downloadSpeed = 0;
+      _downloadSampleAt = DateTime.now();
+      _downloadSampleBytes = 0;
+      _downloadLastPaint = null;
+    });
+    try {
+      final String title = safeName(
+        'لقطة ${DateTime.now().millisecondsSinceEpoch}',
+      );
+      final String savePath = await uniq(store.dir, title, 'mp4');
+      await LaqtaService.download(
+        context,
+        link,
+        savePath: savePath,
+        onSaved: (File file) => store.addSavedVideo(file, link, title),
+        onProgress: updateDownloadProgress,
+      );
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('تعذّر بدء التنزيل: $error')));
+      }
+    } finally {
+      if (mounted) setState(() => downloading = false);
+    }
+  }
+
   void openSheet(Capture cap) {
     if (!mounted) return;
     sheet<void>(context, (_) => DownloadSheet(cap));
@@ -3507,7 +3753,7 @@ class _BrowserHostState extends State<BrowserHost> {
             child: Row(
               children: <Widget>[
                 IconButton(
-                  onPressed: manual,
+                  onPressed: downloading ? null : downloadLink,
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(
                     Icons.download_rounded,
@@ -3686,6 +3932,7 @@ class _BrowserHostState extends State<BrowserHost> {
         child: Column(
           children: <Widget>[
             toolbar(),
+            if (downloading) downloadProgressView(),
             topProgress(),
             if (prog < 100) bar(prog / 100, cs: C.ocean, h: 2.5),
             Expanded(child: Stack(children: body)),
@@ -3779,7 +4026,7 @@ class DownloadSheet extends StatelessWidget {
         );
       },
     );
-    c.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 400), c.dispose);
     if (name == null) return;
     nav.pop();
     try {
@@ -5461,7 +5708,7 @@ class _LibraryPageState extends State<LibraryPage> {
         );
       },
     );
-    c.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 400), c.dispose);
     return n;
   }
 
@@ -6461,7 +6708,7 @@ class PlayerPage extends StatefulWidget {
   State<PlayerPage> createState() => _PlayerPageState();
 }
 
-class _PlayerPageState extends State<PlayerPage> {
+class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   VideoPlayerController? c;
   bool ready = false;
   bool failed = false;
@@ -6473,12 +6720,22 @@ class _PlayerPageState extends State<PlayerPage> {
   String failMsg = '';
   String diag = '';
   String path = '';
+  bool _appResumed = true;
+  bool _playerWakelock = false;
+  bool _playbackServiceActive = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     path = widget.task.path;
     unawaited(prepare());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    _syncPlayerWakelock();
   }
 
   Future<void> prepare() async {
@@ -6538,6 +6795,9 @@ class _PlayerPageState extends State<PlayerPage> {
       final VideoPlayerController x = VideoPlayerController.file(f);
       c = x;
       await x.initialize().timeout(const Duration(seconds: 25));
+      final AudioSession audioSession = await AudioSession.instance;
+      await audioSession.configure(const AudioSessionConfiguration.music());
+      await audioSession.setActive(true);
       if (!mounted) {
         unawaited(x.dispose());
         return;
@@ -6545,9 +6805,8 @@ class _PlayerPageState extends State<PlayerPage> {
       x.addListener(tick);
       await x.setLooping(loop);
       await x.play();
-      try {
-        await WakelockPlus.enable();
-      } catch (_) {}
+      _syncPlayerWakelock();
+      unawaited(_syncPlaybackService(true));
       if (!mounted) return;
       setState(() {
         ready = true;
@@ -6579,7 +6838,42 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void tick() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    _syncPlayerWakelock();
+    unawaited(_syncPlaybackService(c?.value.isPlaying ?? false));
+    setState(() {});
+  }
+
+  void _syncPlayerWakelock() {
+    final bool shouldHold = _appResumed && (c?.value.isPlaying ?? false);
+    if (_playerWakelock == shouldHold) return;
+    _playerWakelock = shouldHold;
+    unawaited(() async {
+      try {
+        if (shouldHold) {
+          await WakelockPlus.enable();
+        } else {
+          await WakelockPlus.disable();
+        }
+      } catch (e) {
+        store.log('player wakelock: $e');
+      }
+    }());
+  }
+
+  Future<void> _syncPlaybackService(bool playing) async {
+    if (!Platform.isAndroid || _playbackServiceActive == playing) return;
+    _playbackServiceActive = playing;
+    try {
+      await const MethodChannel('download/background_playback')
+          .invokeMethod<void>(
+            playing ? 'playbackStart' : 'playbackStop',
+            playing ? <String, String>{'title': widget.task.title} : null,
+          );
+    } catch (e) {
+      _playbackServiceActive = !playing;
+      store.log('background playback service: $e');
+    }
   }
 
   void schedule() {
@@ -6611,15 +6905,21 @@ class _PlayerPageState extends State<PlayerPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     hide?.cancel();
+    unawaited(_syncPlaybackService(false));
     final VideoPlayerController? old = c;
     c = null;
     old?.removeListener(tick);
     unawaited(old?.dispose() ?? Future<void>.value());
+    _playerWakelock = false;
+    unawaited(WakelockPlus.disable());
     unawaited(() async {
       try {
-        await WakelockPlus.disable();
-      } catch (_) {}
+        await (await AudioSession.instance).setActive(false);
+      } catch (e) {
+        store.log('audio session: $e');
+      }
     }());
     super.dispose();
   }

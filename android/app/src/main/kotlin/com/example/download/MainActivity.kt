@@ -14,10 +14,28 @@ class MainActivity : FlutterActivity() {
             "download/background_playback"
         ).setMethodCallHandler { call, result ->
             when (call.method) {
-                "start" -> {
-                    val title = call.argument<String>("title") ?: "تشغيل الفيديو"
+                "downloadStart", "playbackStart", "start" -> {
+                    val mode = when (call.method) {
+                        "downloadStart" -> BackgroundPlaybackService.MODE_DOWNLOAD
+                        else -> BackgroundPlaybackService.MODE_PLAYBACK
+                    }
+                    val title = call.argument<String>("title") ?: "نشاط يعمل في الخلفية"
                     val intent = Intent(this, BackgroundPlaybackService::class.java).apply {
+                        putExtra(BackgroundPlaybackService.EXTRA_MODE, mode)
                         putExtra(BackgroundPlaybackService.EXTRA_TITLE, title)
+                    }
+                    ContextCompat.startForegroundService(this, intent)
+                    result.success(true)
+                }
+                "downloadStop", "playbackStop" -> {
+                    val mode = if (call.method == "downloadStop") {
+                        BackgroundPlaybackService.MODE_DOWNLOAD
+                    } else {
+                        BackgroundPlaybackService.MODE_PLAYBACK
+                    }
+                    val intent = Intent(this, BackgroundPlaybackService::class.java).apply {
+                        action = BackgroundPlaybackService.ACTION_STOP_MODE
+                        putExtra(BackgroundPlaybackService.EXTRA_MODE, mode)
                     }
                     ContextCompat.startForegroundService(this, intent)
                     result.success(true)

@@ -5,7 +5,7 @@
 name: download
 description: "طرب — تنزيل مُسرَّع مع دمج الصورة والصوت"
 publish_to: 'none'
-version: 17.0.0+17
+version: 17.0.2+19
 
 environment:
   sdk: ^3.14.0
@@ -17,11 +17,15 @@ dependencies:
     sdk: flutter
   google_fonts: ^6.2.1
   dio: ^5.7.0
+  http: ^1.6.0
   path_provider: ^2.1.4
   webview_flutter: ^4.10.0
+  gal: ^2.3.2
   video_player: ^2.9.2
   open_filex: ^4.5.0
   wakelock_plus: ^1.2.8
+  background_downloader: ^9.8.1
+  audio_session: ^0.2.4
 
 dev_dependencies:
   flutter_test:
