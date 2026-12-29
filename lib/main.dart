@@ -15,7 +15,7 @@
 //    <uses-permission android:name="android.permission.WAKE_LOCK"/>
 //    داخل <application>: android:usesCleartextTraffic="true"
 //  ▸ android/gradle.properties: kotlin.incremental=false
-// ══════════════════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════════════════
 
 import 'dart:async';
 import 'dart:convert';
