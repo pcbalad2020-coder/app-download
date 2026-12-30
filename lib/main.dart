@@ -37,6 +37,7 @@ import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'laqta_api.dart';
 import 'laqta_service.dart';
 
 const String uaMobile =
@@ -54,6 +55,11 @@ Future<void> main() async {
         progressBar: true,
       );
       await bd.FileDownloader().start(autoCleanDatabase: true);
+      unawaited(
+        bd.FileDownloader().permissions.request(
+          bd.PermissionType.notifications,
+        ),
+      );
     } catch (e) {
       store.log('background downloader: $e');
     }
@@ -2432,7 +2438,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     bool isAudio, {
     int? conc,
   }) async {
-    if (Platform.isIOS) {
+    if (Platform.isIOS || Platform.isAndroid) {
       await _grabIosInBackground(t, url, out, conns, isAudio);
       return;
     }
@@ -3323,6 +3329,15 @@ bool isTikTokAppLink(String url) {
               url.toLowerCase().contains('tiktok')));
 }
 
+bool isLaqtaVideo(String u) =>
+    u.contains('watch?v=') ||
+    u.contains('/shorts/') ||
+    u.contains('youtu.be/') ||
+    u.contains('/video/') ||
+    u.contains('vm.tiktok.com/') ||
+    u.contains('instagram.com/p/') ||
+    u.contains('instagram.com/reel');
+
 class BrowserHost extends StatefulWidget {
   final String url;
   const BrowserHost(this.url, {super.key});
@@ -3452,7 +3467,14 @@ class _BrowserHostState extends State<BrowserHost> {
 
   void startProbe() {
     stopProbe();
-    if (isLaqtaLink(cur)) return;
+    if (isLaqtaLink(cur)) {
+      if (isLaqtaVideo(cur) && _sheetFor != cur) {
+        _sheetFor = cur;
+        asked = true;
+        openLaqtaSheet(cur);
+      }
+      return;
+    }
     if (!mounted) return;
     setState(() => probing = true);
     probeTimer = Timer(const Duration(seconds: 20), () {
@@ -3576,7 +3598,130 @@ class _BrowserHostState extends State<BrowserHost> {
     );
   }
 
+  String _sheetFor = '';
+
+  Future<void> openLaqtaSheet(String link) async {
+    String title = await c?.getTitle() ?? '';
+    title = title.replaceAll(' - YouTube', '').trim();
+    if (title.isEmpty) {
+      title = 'لقطة ${DateTime.now().millisecondsSinceEpoch}';
+    }
+    if (!mounted) return;
+    final bool youtube = link.contains('youtu');
+    final bool insta = link.contains('instagram.com');
+    final (String, bool)? pick = await sheet<(String, bool)>(context, (
+      BuildContext x,
+    ) {
+      Widget item(IconData i, String t, String q, {bool play = false}) =>
+          ListTile(
+            leading: Icon(i, color: C.cyan),
+            title: Text(t, style: const TextStyle(fontSize: 13)),
+            onTap: () => Navigator.pop(x, (q, play)),
+          );
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Text(
+            'تحميل',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
+          ),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: C.dim, fontSize: 11),
+          ),
+          if (youtube) item(Icons.hd_rounded, 'فيديو 1080p', '1080p'),
+          item(Icons.videocam_rounded, 'فيديو 720p', '720p'),
+          if (!insta) item(Icons.speed_rounded, 'فيديو سريع (360p)', '360p'),
+          if (!insta) item(Icons.graphic_eq_rounded, 'صوت فقط', 'audio'),
+          item(
+            Icons.play_circle_outline_rounded,
+            'تحميل ثم تشغيل في الخلفية',
+            '720p',
+            play: true,
+          ),
+        ],
+      );
+    });
+    if (pick == null || !mounted) return;
+    final (String quality, bool play) = pick;
+
+    final TextEditingController name = TextEditingController(text: title);
+    final String? fileName = await showDialog<String>(
+      context: context,
+      builder: (BuildContext x) => AlertDialog(
+        title: const Text('تحميل', style: TextStyle(fontSize: 16)),
+        content: TextField(controller: name, autofocus: true),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.pop(x),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(x, name.text.trim()),
+            child: const Text('تحميل'),
+          ),
+        ],
+      ),
+    );
+    Future<void>.delayed(const Duration(milliseconds: 400), name.dispose);
+    if (fileName == null) return;
+
+    snack('جارٍ تجهيز الرابط…', ic: Icons.hourglass_top_rounded, col: C.cyan);
+    try {
+      final String url = await laqtaResolve(link, quality);
+      final bool audio = quality == 'audio';
+      final StreamOpt opt = StreamOpt(
+        url: url,
+        label: audio ? 'صوت' : quality,
+        kind: audio ? 'audio' : 'ready',
+        mime: audio ? 'audio/mp4' : 'video/mp4',
+        container: audio ? 'm4a' : 'mp4',
+      );
+      await store.start(
+        opt,
+        Capture(title, '', '', null, <StreamOpt>[opt]),
+        fileName,
+      );
+      if (play) _playWhenDone(store.tasks.first);
+    } catch (e) {
+      store.log('laqta: $e');
+      snack(
+        errText(e),
+        ic: Icons.error_rounded,
+        col: C.red,
+        act: 'طريقة احتياطية',
+        onAct: () {
+          if (mounted) unawaited(downloadViaSite());
+        },
+      );
+    }
+  }
+
+  void _playWhenDone(Task t) {
+    void check() {
+      if (t.isDone) {
+        store.removeListener(check);
+        openPlayer(t);
+      } else if (t.removed || t.state == TS.fail) {
+        store.removeListener(check);
+      }
+    }
+
+    store.addListener(check);
+  }
+
   Future<void> downloadLink() async {
+    final String link = urlC.text.trim();
+    if (isLaqtaLink(link)) {
+      await openLaqtaSheet(link);
+    } else {
+      await manual();
+    }
+  }
+
+  Future<void> downloadViaSite() async {
     if (downloading) return;
     final String link = urlC.text.trim();
     if (link.isEmpty) {
@@ -6476,7 +6621,7 @@ class MorePage extends StatelessWidget {
               ),
               const Center(
                 child: Text(
-                  'الإصدار 17 — مُسرِّع + تصحيح الحاوية',
+                  'الإصدار 17.2 — تشغيل وتنزيل في الخلفية',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -6781,7 +6926,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> initController(File f) async {
     try {
-      final VideoPlayerController x = VideoPlayerController.file(f);
+      final VideoPlayerController x = VideoPlayerController.file(
+        f,
+        videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
+      );
       c = x;
       await x.initialize().timeout(const Duration(seconds: 25));
       final AudioSession audioSession = await AudioSession.instance;
@@ -6830,6 +6978,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void tick() {
     if (!mounted) return;
+    if (!loop && !_changingTrack && (c?.value.isCompleted ?? false)) {
+      unawaited(_changeTrack(1));
+      return;
+    }
     _syncPlayerWakelock();
     unawaited(_syncPlaybackService(c?.value.isPlaying ?? false));
     setState(() {});
@@ -6937,16 +7089,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _exitPlayer() async {
-    if (Platform.isAndroid && (c?.value.isPlaying ?? false)) {
-      try {
-        await _playbackChannel.invokeMethod<void>('moveToBackground');
-      } catch (e) {
-        store.log('move playback to background: $e');
-      }
-      return;
-    }
     if (full) toggleFull();
     if (mounted) Navigator.of(context).pop();
+  }
+
+  Offset? _doubleTapAt;
+
+  void _onDoubleTap() {
+    final Offset? at = _doubleTapAt;
+    if (at == null) return;
+    seekBy(at.dx > MediaQuery.of(context).size.width / 2 ? 10 : -10);
   }
 
   void schedule() {
@@ -7465,6 +7617,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         backgroundColor: Colors.black,
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          onDoubleTapDown: (TapDownDetails d) =>
+              _doubleTapAt = d.globalPosition,
+          onDoubleTap: ready ? _onDoubleTap : null,
           onTap: ready
               ? () {
                   setState(() => showUi = !showUi);

@@ -1,5 +1,6 @@
-// laqta_service.dart — الإصدار 1.2.0
+// laqta_service.dart — الإصدار 1.3.0
 // سجل التغييرات:
+// 1.3.0 (2026-12-30) توحيد جلب الرابط مع laqta_api.dart.
 // 1.2.0 (2026-12-29) عرض تقدم التنزيل والوقت المتبقي.
 // 1.1.0 (2026-12-27) اختيار جودة التنزيل.
 // 1.0.0 (2026-12-27) تنزيل مباشر + الموقع كخيار احتياطي.
@@ -12,8 +13,8 @@ import 'package:background_downloader/background_downloader.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 
-const _rapidKey = '3a77fa06d0msh7ff316946a8d280p188ff7jsnc764fa345462';
-const _rapidHost = 'instagram-tiktok-youtube-downloader.p.rapidapi.com';
+import 'laqta_api.dart';
+
 const _site = 'https://pcbalad2020-coder.github.io/laqta/';
 
 class LaqtaService {
@@ -61,7 +62,7 @@ class LaqtaService {
     messenger.showSnackBar(const SnackBar(content: Text('جارٍ التنزيل…')));
     try {
       await saveVideo(
-        await _resolve(url, quality),
+        await laqtaResolve(url, quality),
         savePath,
         onProgress: onProgress,
       );
@@ -87,54 +88,6 @@ class LaqtaService {
     messenger.showSnackBar(
       const SnackBar(content: Text('تم الحفظ في مكتبة التطبيق')),
     );
-  }
-
-  static Future<String> _resolve(String url, String quality) async {
-    final host = Uri.parse(url).host;
-    bool isSite(String d) => host == d || host.endsWith('.$d');
-    const wait = Duration(seconds: 60);
-
-    if (isSite('tiktok.com')) {
-      final r = await http
-          .get(Uri.https('www.tikwm.com', '/api/', {'url': url, 'hd': '1'}))
-          .timeout(wait);
-      final data = jsonDecode(r.body)['data'];
-      final String link = quality == '480p'
-          ? data['play']
-          : data['hdplay'] ?? data['play'];
-      return Uri.parse('https://www.tikwm.com').resolve(link).toString();
-    }
-
-    final headers = {
-      'x-rapidapi-key': _rapidKey,
-      'x-rapidapi-host': _rapidHost,
-    };
-    final youtube = isSite('youtube.com') || isSite('youtu.be');
-    if (!youtube && !isSite('instagram.com')) throw Exception('unsupported');
-
-    final r = youtube
-        ? await http
-              .post(
-                Uri.https(_rapidHost, '/youtube/download'),
-                headers: {...headers, 'Content-Type': 'application/json'},
-                body: jsonEncode({'url': url, 'format': quality}),
-              )
-              .timeout(wait)
-        : await http
-              .get(
-                Uri.https(_rapidHost, '/fetch', {'url': url}),
-                headers: headers,
-              )
-              .timeout(wait);
-    if (r.statusCode != 200) throw Exception('api ${r.statusCode}');
-
-    final j = jsonDecode(r.body);
-    String? link = j['download_url'];
-    for (final item in (j['items'] as List? ?? [])) {
-      link ??= item['download_url'];
-    }
-    if (link == null) throw Exception('no link');
-    return link;
   }
 
   static Future<void> saveVideo(
