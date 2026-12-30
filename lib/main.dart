@@ -1330,21 +1330,13 @@ const List<Source> kSources = <Source>[
 ];
 
 const List<List<String>> kPromos = <List<String>>[
+  <String>['تحميل سريع', 'الصق الرابط واختر الجودة', 'التنزيلات'],
   <String>[
-    'مُسرِّع التنزيل',
-    'حتى ٨ اتصالات متوازية تلتف على خنق الخادم',
-    'جرّب توربو',
+    'يعمل في الخلفية',
+    'تابع التنزيل والاستماع خارج التطبيق',
+    'التنزيلات',
   ],
-  <String>[
-    'صورة + صوت',
-    'يُنزّل المسارين معًا ثم يدمجهما في ملف واحد',
-    'اعرف أكثر',
-  ],
-  <String>[
-    'تشغيل مضمون',
-    'كشف الحاوية وتصحيح الامتداد تلقائيًا قبل التشغيل',
-    'جرّبها',
-  ],
+  <String>['مشغّل مصغّر', 'تصفّح التطبيق والفيديو يعمل', 'التنزيلات'],
 ];
 
 // ══════════════════ المتجر ══════════════════
@@ -1365,6 +1357,15 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   final List<Task> tasks = <Task>[];
   final List<Playlist> lists = <Playlist>[];
+  final Map<String, int> positions = <String, int>{};
+
+  Duration positionOf(String id) => Duration(seconds: positions[id] ?? 0);
+
+  void setPosition(String id, Duration d) {
+    positions[id] = d.inSeconds;
+    save();
+  }
+
   final List<String> folders = <String>[];
   final List<String> logs = <String>[];
   final Set<String> selected = <String>{};
@@ -1471,6 +1472,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         parallelMerge = (j['parallelMerge'] ?? true) as bool;
         wakeLock = (j['wakeLock'] ?? true) as bool;
         autoStart = (j['autoStart'] ?? true) as bool;
+        (j['positions'] as Map? ?? <dynamic, dynamic>{}).forEach(
+          (dynamic k, dynamic v) => positions[k as String] = v as int,
+        );
         for (final dynamic e in (j['folders'] as List? ?? <dynamic>[])) {
           folders.add(e as String);
         }
@@ -1542,6 +1546,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'wakeLock': wakeLock,
           'autoStart': autoStart,
           'folders': folders,
+          'positions': positions,
           'lists': lists.map((Playlist p) => p.toJson()).toList(),
           'tasks': tasks.map((Task t) => t.toJson()).toList(),
         };
@@ -3074,6 +3079,99 @@ Widget thumbFall(Task t) {
 
 // ══════════════════ الجذر ══════════════════
 
+class MiniPlay {
+  final VideoPlayerController controller;
+  final Task task;
+  const MiniPlay(this.controller, this.task);
+}
+
+final ValueNotifier<MiniPlay?> miniPlayer = ValueNotifier<MiniPlay?>(null);
+const MethodChannel miniChannel = MethodChannel('download/background_playback');
+
+Future<void> closeMini() async {
+  final MiniPlay? m = miniPlayer.value;
+  if (m == null) return;
+  miniPlayer.value = null;
+  miniChannel.setMethodCallHandler(null);
+  store.setPosition(m.task.id, m.controller.value.position);
+  await m.controller.dispose();
+  try {
+    await miniChannel.invokeMethod<void>('playbackStop');
+    await (await AudioSession.instance).setActive(false);
+  } catch (e) {
+    store.log('mini: $e');
+  }
+}
+
+Future<void> toggleMini() async {
+  final VideoPlayerController? x = miniPlayer.value?.controller;
+  if (x == null) return;
+  x.value.isPlaying ? await x.pause() : await x.play();
+  try {
+    await miniChannel.invokeMethod<void>('playbackUpdate', <String, Object>{
+      'title': miniPlayer.value!.task.title,
+      'isPlaying': x.value.isPlaying,
+      'positionMs': x.value.position.inMilliseconds,
+      'durationMs': x.value.duration.inMilliseconds,
+    });
+  } catch (e) {
+    store.log('mini: $e');
+  }
+}
+
+class MiniBar extends StatelessWidget {
+  const MiniBar({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<MiniPlay?>(
+      valueListenable: miniPlayer,
+      builder: (_, MiniPlay? m, __) {
+        if (m == null) return const SizedBox.shrink();
+        return Container(
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+          decoration: dec(color: C.card, r: 16, bc: op(C.cyan, .4)),
+          child: Row(
+            children: <Widget>[
+              const SizedBox(width: 8),
+              thumbOf(m.task, w: 34, h: 34, r: 17),
+              const SizedBox(width: 10),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => openPlayer(m.task),
+                  child: Text(
+                    m.task.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ),
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: m.controller,
+                builder: (_, VideoPlayerValue v, __) => IconButton(
+                  onPressed: toggleMini,
+                  icon: Icon(
+                    v.isPlaying
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    color: C.cyan,
+                  ),
+                ),
+              ),
+              const IconButton(
+                onPressed: closeMini,
+                icon: Icon(Icons.close_rounded, color: C.dim),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 class Root extends StatefulWidget {
   const Root({super.key});
   @override
@@ -3142,93 +3240,102 @@ class _RootState extends State<Root> {
           builder: (_, __) {
             return SafeArea(
               top: false,
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                decoration: BoxDecoration(
-                  color: C.card,
-                  borderRadius: BorderRadius.circular(28),
-                  border: Border.all(color: C.line),
-                  boxShadow: <BoxShadow>[
-                    BoxShadow(
-                      color: op(Colors.black, .6),
-                      blurRadius: 20,
-                      offset: const Offset(0, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const MiniBar(),
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 8,
                     ),
-                  ],
-                ),
-                child: Row(
-                  children: List<Widget>.generate(4, (int k) {
-                    final bool on = k == i;
-                    final int b = k == 1 ? store.badge : 0;
-                    final List<Widget> stackKids = <Widget>[
-                      Icon(icons[k], size: 21, color: on ? C.cyan : C.dim),
-                    ];
-                    if (b > 0) {
-                      stackKids.add(
-                        Positioned(
-                          top: -5,
-                          right: -9,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: C.red,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Text(
-                              '$b',
-                              style: const TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
+                    decoration: BoxDecoration(
+                      color: C.card,
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(color: C.line),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: op(Colors.black, .6),
+                          blurRadius: 20,
+                          offset: const Offset(0, 6),
                         ),
-                      );
-                    }
-                    return Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          setState(() => i = k);
-                          tabIdx.value = k;
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 240),
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          decoration: BoxDecoration(
-                            color: on ? op(C.cyan, .12) : null,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: stackKids,
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                labels[k],
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: on
-                                      ? FontWeight.w900
-                                      : FontWeight.w600,
-                                  color: on ? C.cyan : C.dim,
+                      ],
+                    ),
+                    child: Row(
+                      children: List<Widget>.generate(4, (int k) {
+                        final bool on = k == i;
+                        final int b = k == 1 ? store.badge : 0;
+                        final List<Widget> stackKids = <Widget>[
+                          Icon(icons[k], size: 21, color: on ? C.cyan : C.dim),
+                        ];
+                        if (b > 0) {
+                          stackKids.add(
+                            Positioned(
+                              top: -5,
+                              right: -9,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 1,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: C.red,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  '$b',
+                                  style: const TextStyle(
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white,
+                                  ),
                                 ),
                               ),
-                            ],
+                            ),
+                          );
+                        }
+                        return Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              setState(() => i = k);
+                              tabIdx.value = k;
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 240),
+                              padding: const EdgeInsets.symmetric(vertical: 7),
+                              decoration: BoxDecoration(
+                                color: on ? op(C.cyan, .12) : null,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: stackKids,
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    labels[k],
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: on
+                                          ? FontWeight.w900
+                                          : FontWeight.w600,
+                                      color: on ? C.cyan : C.dim,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
+                        );
+                      }),
+                    ),
+                  ),
+                ],
               ),
             );
           },
@@ -4758,58 +4865,6 @@ class _SourcesPageState extends State<SourcesPage> {
     );
   }
 
-  Widget engineCard() {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (_, __) {
-        return Container(
-          padding: const EdgeInsets.all(12),
-          decoration: dec(color: C.card, r: 14, bc: op(C.lime, .35)),
-          child: Row(
-            children: <Widget>[
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  gradient: grad(C.turbo),
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: const Icon(
-                  Icons.bolt_rounded,
-                  color: Colors.black,
-                  size: 21,
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    const Text(
-                      'المُسرِّع نشط',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                    Text(
-                      '${store.connections} اتصالات · جزء ${store.chunkKB}KB · HLS ${store.hlsConc}',
-                      style: const TextStyle(color: C.dim, fontSize: 10.5),
-                    ),
-                  ],
-                ),
-              ),
-              GestureDetector(
-                onTap: () => tabIdx.value = 1,
-                child: chip('اضبط', C.lime),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final List<Widget> dots = <Widget>[];
@@ -4971,8 +5026,6 @@ class _SourcesPageState extends State<SourcesPage> {
             ],
           ),
           const SizedBox(height: 14),
-          engineCard(),
-          const SizedBox(height: 14),
           Container(
             decoration: dec(color: C.surface, r: 14),
             child: Column(children: srcKids),
@@ -5053,49 +5106,10 @@ class HelpSheet extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 14),
-      step(
-        '١',
-        'افتح المصدر',
-        'اختر يوتيوب أو إنستجرام أو تيك توك، أو الصق رابط المقطع مباشرة.',
-      ),
-      step(
-        '٢',
-        'شغّل الفيديو',
-        'شغّله داخل الصفحة ثانية واحدة — يبدأ الالتقاط تلقائيًا.',
-      ),
-      step(
-        '٣',
-        'افحص الجودة',
-        'في «المزيد من الجودات» اضغط فحص لمعرفة الحجم والنوع الحقيقيين.',
-      ),
-      step(
-        '٤',
-        'اختر وسمِّ',
-        'اختر صورة+صوت أو فيديو+دمج، أدخل الاسم واضغط تحميل.',
-      ),
-      step(
-        '٥',
-        'التشغيل',
-        'إن فشل التشغيل يصحّح التطبيق الامتداد تلقائيًا ويعيد المحاولة.',
-      ),
-      const SizedBox(height: 6),
-      Container(
-        padding: const EdgeInsets.all(12),
-        decoration: dec(color: op(C.amber, .1), r: 12, bc: op(C.amber, .4)),
-        child: const Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(Icons.tips_and_updates_rounded, color: C.amber, size: 20),
-            SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'إن ظهر 403: أعد تشغيل الفيديو واضغط زر التحميل فورًا — روابط البث تنتهي بسرعة.',
-                style: TextStyle(color: C.text, fontSize: 11.5, height: 1.8),
-              ),
-            ),
-          ],
-        ),
-      ),
+      step('١', 'افتح الفيديو', 'من المصادر، أو الصق الرابط.'),
+      step('٢', 'اضغط زر التحميل', 'اختر الجودة واكتب اسم الملف.'),
+      step('٣', 'تابع التنزيل', 'يستمر في الخلفية ويصلك إشعار.'),
+      step('٤', 'شغّل', 'من المكتبة، واضغط رجوع ليبقى المشغّل المصغّر.'),
       const SizedBox(height: 12),
       gBtn('فهمت', Icons.check_rounded, () => nav.pop()),
     ];
@@ -5162,7 +5176,6 @@ class DownloadsPage extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
                 child: Row(children: head),
               ),
-              const EnginePanel(),
               Expanded(
                 child: a.isEmpty
                     ? empty(
@@ -5182,323 +5195,6 @@ class DownloadsPage extends StatelessWidget {
           );
         },
       ),
-    );
-  }
-}
-
-class EnginePanel extends StatelessWidget {
-  const EnginePanel({super.key});
-
-  Widget preset(String label, String key, List<Color> cs, IconData ic) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: () => store.preset(key),
-        child: Container(
-          height: 30,
-          decoration: BoxDecoration(
-            gradient: grad(cs),
-            borderRadius: BorderRadius.circular(9),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: <Widget>[
-              Icon(ic, size: 14, color: Colors.black),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.black,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget slider(
-    BuildContext context,
-    String label,
-    double v,
-    double min,
-    double max,
-    int div,
-    String val,
-    ValueChanged<double> onCh,
-  ) {
-    final SliderThemeData base = SliderTheme.of(context);
-    final SliderThemeData thin = base.copyWith(
-      trackHeight: 2,
-      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-      overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(label, style: const TextStyle(color: C.dim, fontSize: 10)),
-            const Spacer(),
-            Text(
-              val,
-              style: const TextStyle(
-                color: C.cyan,
-                fontSize: 10.5,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ],
-        ),
-        SizedBox(
-          height: 26,
-          child: SliderTheme(
-            data: thin,
-            child: Slider(
-              value: v.clamp(min, max),
-              min: min,
-              max: max,
-              divisions: div,
-              onChanged: onCh,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget toggle(String l, bool v, ValueChanged<bool> onCh) {
-    return GestureDetector(
-      onTap: () => onCh(!v),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: dec(
-          color: v ? op(C.cyan, .16) : C.surface,
-          r: 9,
-          bc: v ? op(C.cyan, .5) : C.line,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              v ? Icons.check_circle_rounded : Icons.circle_outlined,
-              size: 13,
-              color: v ? C.cyan : C.dim,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              l,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w800,
-                color: v ? C.cyan : C.dim,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget stepper(String l, int v, ValueChanged<int> onCh) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: dec(color: C.surface, r: 9),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Text(
-            l,
-            style: const TextStyle(
-              fontSize: 10.5,
-              color: C.dim,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(width: 4),
-          GestureDetector(
-            onTap: () => onCh(v - 1),
-            child: const Icon(
-              Icons.remove_circle_outline_rounded,
-              size: 15,
-              color: C.dim,
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 5),
-            child: Text(
-              '$v',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                color: C.cyan,
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: () => onCh(v + 1),
-            child: const Icon(
-              Icons.add_circle_outline_rounded,
-              size: 15,
-              color: C.dim,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (_, __) {
-        final String limitLabel = store.limitKBs == 0
-            ? 'بلا حد'
-            : '${(store.limitKBs / 1024).toStringAsFixed(1)}MB/s';
-        return Container(
-          margin: const EdgeInsets.fromLTRB(14, 0, 14, 4),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          decoration: dec(color: C.card, r: 16, bc: op(C.cyan, .3)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  const Icon(Icons.speed_rounded, color: C.lime, size: 18),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'مُسرِّع التنزيل',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${store.liveConns} اتصال نشط',
-                    style: const TextStyle(color: C.dim, fontSize: 10),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: <Widget>[
-                  preset('توربو', 'turbo', C.turbo, Icons.bolt_rounded),
-                  const SizedBox(width: 6),
-                  preset('متوازن', 'balanced', C.ocean, Icons.tune_rounded),
-                  const SizedBox(width: 6),
-                  preset('توفير', 'saver', C.hot, Icons.data_saver_on_rounded),
-                  const SizedBox(width: 6),
-                  GestureDetector(
-                    onTap: () => store.preset('reset'),
-                    child: Container(
-                      width: 34,
-                      height: 30,
-                      decoration: dec(color: C.surface, r: 9),
-                      child: const Icon(
-                        Icons.restart_alt_rounded,
-                        color: C.violet,
-                        size: 17,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: slider(
-                      context,
-                      'اتصالات',
-                      store.connections.toDouble(),
-                      1,
-                      8,
-                      7,
-                      '${store.connections}',
-                      (double v) => store.tune(conn: v.round()),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: slider(
-                      context,
-                      'حجم الجزء',
-                      store.chunkKB.toDouble(),
-                      256,
-                      8192,
-                      15,
-                      '${store.chunkKB}KB',
-                      (double v) => store.tune(chunk: (v / 256).round() * 256),
-                    ),
-                  ),
-                ],
-              ),
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: slider(
-                      context,
-                      'توازي HLS',
-                      store.hlsConc.toDouble(),
-                      1,
-                      12,
-                      11,
-                      '${store.hlsConc}',
-                      (double v) => store.tune(hls: v.round()),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: slider(
-                      context,
-                      'حد السرعة',
-                      store.limitKBs.toDouble(),
-                      0,
-                      20480,
-                      19,
-                      limitLabel,
-                      (double v) => store.tune(limit: (v / 256).round() * 256),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  toggle(
-                    'دمج متوازٍ',
-                    store.parallelMerge,
-                    (bool v) => store.tune(pMerge: v),
-                  ),
-                  toggle(
-                    'منع النوم',
-                    store.wakeLock,
-                    (bool v) => store.tune(wake: v),
-                  ),
-                  toggle(
-                    'بدء تلقائي',
-                    store.autoStart,
-                    (bool v) => store.tune(auto: v),
-                  ),
-                  stepper(
-                    'مهام',
-                    store.concurrent,
-                    (int v) => store.tune(conc: v),
-                  ),
-                  stepper(
-                    'محاولات',
-                    store.retries,
-                    (int v) => store.tune(retry: v),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
@@ -6523,26 +6219,6 @@ class MorePage extends StatelessWidget {
     );
   }
 
-  Widget perf(String l, String v) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: <Widget>[
-          Text(l, style: const TextStyle(color: C.dim, fontSize: 11.5)),
-          const Spacer(),
-          Text(
-            v,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w900,
-              color: C.cyan,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget row(IconData i, Color c, String t, String s, VoidCallback onTap) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -6608,9 +6284,6 @@ class MorePage extends StatelessWidget {
           for (final Task t in store.files) {
             size += math.max(0, t.vTotal);
           }
-          final String limit = store.limitKBs == 0
-              ? 'بلا حد'
-              : '${(store.limitKBs / 1024).toStringAsFixed(1)} MB/s';
           return ListView(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 130),
             children: <Widget>[
@@ -6624,7 +6297,7 @@ class MorePage extends StatelessWidget {
               ),
               const Center(
                 child: Text(
-                  'الإصدار 17.3 — تشغيل وتنزيل في الخلفية',
+                  'الإصدار 18.0',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -6638,25 +6311,6 @@ class MorePage extends StatelessWidget {
                   stat('القوائم', '${store.lists.length}', C.violet),
                 ],
               ),
-              sec('أداء المحرك'),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: dec(color: C.card, r: 14),
-                child: Column(
-                  children: <Widget>[
-                    perf('الاتصالات المتوازية', '${store.connections}'),
-                    perf('حجم الجزء', '${store.chunkKB} KB'),
-                    perf('توازي HLS', '${store.hlsConc}'),
-                    perf('حد السرعة', limit),
-                    perf(
-                      'دمج متوازٍ',
-                      store.parallelMerge ? 'مُفعّل' : 'متوقف',
-                    ),
-                    perf('مهام متزامنة', '${store.concurrent}'),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
               row(Icons.folder_rounded, C.amber, 'مجلد الحفظ', store.dir, () {
                 unawaited(Clipboard.setData(ClipboardData(text: store.dir)));
                 snack('نُسخ المسار', ic: Icons.copy_rounded, col: C.cyan);
@@ -6830,7 +6484,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     currentTask = widget.task;
     path = currentTask.path;
     _playbackChannel.setMethodCallHandler(_handleRemoteAction);
-    unawaited(prepare());
+    final MiniPlay? m = miniPlayer.value;
+    if (m != null && m.task.id == currentTask.id) {
+      c = m.controller..addListener(tick);
+      ready = true;
+      fixing = false;
+      _playbackServiceActive = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        miniPlayer.value = null;
+        schedule();
+      });
+    } else {
+      unawaited(
+        closeMini().then((_) {
+          _playbackChannel.setMethodCallHandler(_handleRemoteAction);
+          return prepare();
+        }),
+      );
+    }
   }
 
   Future<void> _handleRemoteAction(MethodCall call) async {
@@ -6955,6 +6626,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       x.addListener(tick);
       await x.setLooping(loop);
       await x.setPlaybackSpeed(speed);
+      final Duration at = store.positionOf(currentTask.id);
+      if (at.inSeconds > 5 &&
+          at < x.value.duration - const Duration(seconds: 5)) {
+        await x.seekTo(at);
+      }
       await x.play();
       _syncPlayerWakelock();
       unawaited(_syncPlaybackService(true, force: true));
@@ -6997,6 +6673,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     _syncPlayerWakelock();
     unawaited(_syncPlaybackService(c?.value.isPlaying ?? false));
+    final int second = c?.value.position.inSeconds ?? 0;
+    if (second != _savedSecond && second % 5 == 0) {
+      _savedSecond = second;
+      _remember();
+    }
     setState(() {});
   }
 
@@ -7080,6 +6761,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final Task next = videos[nextIndex];
     _changingTrack = true;
     try {
+      _remember();
       final VideoPlayerController? old = c;
       c = null;
       old?.removeListener(tick);
@@ -7103,7 +6785,27 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _exitPlayer() async {
     if (full) toggleFull();
+    _remember();
+    final VideoPlayerController? x = c;
+    if (ready && x != null) {
+      // نسلّم المشغّل للشريط المصغّر دون إيقافه
+      x.removeListener(tick);
+      c = null;
+      _handedOff = true;
+      miniPlayer.value = MiniPlay(x, currentTask);
+      miniChannel.setMethodCallHandler((MethodCall call) async {
+        await toggleMini();
+      });
+    }
     if (mounted) Navigator.of(context).pop();
+  }
+
+  bool _handedOff = false;
+  int _savedSecond = -1;
+
+  void _remember() {
+    final VideoPlayerController? x = c;
+    if (x != null && ready) store.setPosition(currentTask.id, x.value.position);
   }
 
   Offset? _doubleTapAt;
@@ -7145,8 +6847,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _playbackChannel.setMethodCallHandler(null);
     hide?.cancel();
+    if (_handedOff) {
+      super.dispose();
+      return;
+    }
+    _remember();
+    _playbackChannel.setMethodCallHandler(null);
     if (_playbackServiceActive) unawaited(_stopPlaybackService());
     final VideoPlayerController? old = c;
     c = null;
