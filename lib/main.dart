@@ -32,6 +32,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:background_downloader/background_downloader.dart' as bd;
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'package:video_player/video_player.dart';
 import 'package:gal/gal.dart';
 import 'package:open_filex/open_filex.dart';
@@ -3371,7 +3372,16 @@ class _BrowserHostState extends State<BrowserHost> {
     urlC.text = widget.url;
     if (!ok) return;
     try {
-      final WebViewController w = WebViewController();
+      final PlatformWebViewControllerCreationParams params =
+          WebViewPlatform.instance is WebKitWebViewPlatform
+          ? WebKitWebViewControllerCreationParams(
+              allowsInlineMediaPlayback: true,
+              mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
+            )
+          : const PlatformWebViewControllerCreationParams();
+      final WebViewController w = WebViewController.fromPlatformCreationParams(
+        params,
+      );
       w.setJavaScriptMode(JavaScriptMode.unrestricted);
       w.setBackgroundColor(Colors.black);
       w.setUserAgent(uaMobile);
@@ -3468,11 +3478,6 @@ class _BrowserHostState extends State<BrowserHost> {
   void startProbe() {
     stopProbe();
     if (isLaqtaLink(cur)) {
-      if (isLaqtaVideo(cur) && _sheetFor != cur) {
-        _sheetFor = cur;
-        asked = true;
-        openLaqtaSheet(cur);
-      }
       return;
     }
     if (!mounted) return;
@@ -3597,8 +3602,6 @@ class _BrowserHostState extends State<BrowserHost> {
       ),
     );
   }
-
-  String _sheetFor = '';
 
   Future<void> openLaqtaSheet(String link) async {
     String title = await c?.getTitle() ?? '';
@@ -6621,7 +6624,7 @@ class MorePage extends StatelessWidget {
               ),
               const Center(
                 child: Text(
-                  'الإصدار 17.2 — تشغيل وتنزيل في الخلفية',
+                  'الإصدار 17.3 — تشغيل وتنزيل في الخلفية',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -6813,6 +6816,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   String path = '';
   bool _appResumed = true;
   bool _playerWakelock = false;
+  bool _wasPlaying = false;
   bool _playbackServiceActive = false;
   bool _changingTrack = false;
   DateTime _lastPlaybackUpdate = DateTime.fromMillisecondsSinceEpoch(0);
@@ -6870,6 +6874,15 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
     _syncPlayerWakelock();
+    if (!Platform.isIOS) return;
+    if (state == AppLifecycleState.inactive) {
+      _wasPlaying = c?.value.isPlaying ?? false;
+    } else if (state == AppLifecycleState.paused && _wasPlaying) {
+      // iOS يوقف الفيديو عند الخروج، فنعيد تشغيله
+      Future<void>.delayed(const Duration(milliseconds: 300), () async {
+        if (mounted && !_appResumed) await c?.play();
+      });
+    }
   }
 
   Future<void> prepare() async {

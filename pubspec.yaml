@@ -26,6 +26,7 @@ dependencies:
   wakelock_plus: ^1.2.8
   background_downloader: ^9.8.1
   audio_session: ^0.2.4
+  webview_flutter_wkwebview: ^3.27.2
 
 dev_dependencies:
   flutter_test:
