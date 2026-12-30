@@ -30,6 +30,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:dio/dio.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:background_downloader/background_downloader.dart' as bd;
+import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -40,6 +41,31 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'laqta_api.dart';
 import 'laqta_service.dart';
+
+const String uaIPhone =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+/// يجبر فيديوهات الصفحة على التشغيل داخلها في الآيفون
+const String kInline = r"""
+(function(){
+  if(window.__km2Inline) return;
+  window.__km2Inline=true;
+  function mark(v){
+    v.setAttribute('playsinline','');
+    v.setAttribute('webkit-playsinline','');
+  }
+  function all(){ document.querySelectorAll('video').forEach(mark); }
+  var play=HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play=function(){
+    if(this.tagName==='VIDEO') mark(this);
+    return play.apply(this,arguments);
+  };
+  HTMLVideoElement.prototype.webkitEnterFullscreen=function(){};
+  HTMLVideoElement.prototype.webkitEnterFullScreen=function(){};
+  new MutationObserver(all).observe(document,{childList:true,subtree:true});
+  all();
+})();
+""";
 
 const String uaMobile =
     'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
@@ -136,21 +162,24 @@ Future<Uint8List> headBytes(File f, int n) async {
 
 String sniffContainer(Uint8List h) {
   if (h.length < 8) return 'unknown';
-  if (h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3)
+  if (h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3) {
     return 'webm';
+  }
   final String box = String.fromCharCodes(h.sublist(4, 8));
   if (box == 'ftyp' ||
       box == 'moov' ||
       box == 'mdat' ||
       box == 'free' ||
-      box == 'skip')
+      box == 'skip') {
     return 'mp4';
+  }
   if (box == 'styp' || box == 'moof' || box == 'sidx') return 'frag';
   if (h[0] == 0x47) return 'ts';
   if (h[0] == 0x49 && h[1] == 0x44 && h[2] == 0x33) return 'mp3';
   if (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0) return 'mp3';
-  if (h[0] == 0x4F && h[1] == 0x67 && h[2] == 0x67 && h[3] == 0x53)
+  if (h[0] == 0x4F && h[1] == 0x67 && h[2] == 0x67 && h[3] == 0x53) {
     return 'ogg';
+  }
   return 'unknown';
 }
 
@@ -237,8 +266,9 @@ Uint8List _full(String t, Uint8List p) => _box(
 );
 
 Uint8List _mdatHead(int len) {
-  if (len + 8 <= 0xFFFFFFFF)
+  if (len + 8 <= 0xFFFFFFFF) {
     return _cat(<Uint8List>[_u32(len + 8), _tag('mdat')]);
+  }
   final Uint8List b = Uint8List(16);
   ByteData.sublistView(b).setUint32(0, 1);
   b.setRange(4, 8, _tag('mdat'));
@@ -270,8 +300,9 @@ _T? _readTrack(Uint8List d, _B trak, String want) {
   final List<_B> mb = _boxes(d, mdia.ps, mdia.pe);
   final _B? hdlr = _find(mb, 'hdlr');
   if (hdlr == null || hdlr.pe - hdlr.ps < 12) return null;
-  if (String.fromCharCodes(d.sublist(hdlr.ps + 8, hdlr.ps + 12)) != want)
+  if (String.fromCharCodes(d.sublist(hdlr.ps + 8, hdlr.ps + 12)) != want) {
     return null;
+  }
   final _B? mdhd = _find(mb, 'mdhd');
   final _B? minf = _find(mb, 'minf');
   if (mdhd == null || minf == null) return null;
@@ -743,8 +774,9 @@ Future<void> openExt(String p) async {
       await Process.run('cmd', <String>['/c', 'start', '', p]);
     } else if (Platform.isAndroid || Platform.isIOS) {
       final OpenResult r = await OpenFilex.open(p);
-      if (r.type != ResultType.done)
+      if (r.type != ResultType.done) {
         snack('تعذر الفتح', ic: Icons.error_rounded, col: C.red);
+      }
     } else if (Platform.isMacOS) {
       await Process.run('open', <String>[p]);
     } else {
@@ -873,7 +905,7 @@ class _WaveLogoState extends State<WaveLogo>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: c,
-      builder: (_, __) {
+      builder: (_, _) {
         return CustomPaint(
           size: Size(widget.size * 2.6, widget.size),
           painter: _LogoPainter(c.value, widget.size),
@@ -1306,6 +1338,13 @@ class Source {
 }
 
 const List<Source> kSources = <Source>[
+  Source(
+    'جوجل',
+    'https://www.google.com',
+    'ابحث في أي موقع',
+    Icons.search_rounded,
+    <Color>[Color(0xFF4285F4), Color(0xFF34A853)],
+  ),
   Source(
     'يوتيوب',
     'https://m.youtube.com/shorts',
@@ -1868,8 +1907,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final int it = itag != 0 ? itag : (int.tryParse(qp['itag'] ?? '') ?? 0);
       final int cl = len > 0 ? len : (int.tryParse(qp['clen'] ?? '') ?? 0);
       String mm = mime;
-      if (mm.isEmpty && qp['mime'] != null)
+      if (mm.isEmpty && qp['mime'] != null) {
         mm = Uri.decodeComponent(qp['mime']!);
+      }
       final ItagInfo? info = kItags[it];
       String kind;
       String cont;
@@ -1902,10 +1942,11 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           if (m != null) hh = int.tryParse(m.group(1) ?? '') ?? 0;
         }
       }
-      if (mm.isEmpty)
+      if (mm.isEmpty) {
         mm = cont == 'webm'
             ? 'video/webm'
             : (cont == 'm4a' ? 'audio/mp4' : 'video/mp4');
+      }
       String label;
       if (kind == 'audio') {
         label = kb > 0
@@ -1985,6 +2026,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     StreamOpt? audio,
   }) async {
     final String base = safeName(fileName.isEmpty ? c.title : fileName);
+    if (o.url.contains('.m3u8')) {
+      await hlsTask(o.url, base, c.page);
+      return;
+    }
     final int ds = c.duration?.inSeconds ?? 0;
     final String? th = c.thumb.isEmpty ? null : c.thumb;
     Task t;
@@ -2605,8 +2650,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         if (c.done >= c.len) return;
         attempt = 0;
       } on DioException catch (e) {
-        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed)
+        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed) {
           rethrow;
+        }
         if (e.response?.statusCode == 403) rethrow;
         attempt++;
         if (attempt > retries) rethrow;
@@ -2656,10 +2702,29 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> runHls(Task t) async {
-    final String body = await fetchText(t.url, t.referer);
+    String body = await fetchText(t.url, t.referer);
     if (!body.contains('#EXTM3U')) throw 'قائمة تشغيل غير صالحة';
-    if (body.contains('#EXT-X-KEY') && !body.contains('METHOD=NONE'))
+    // قائمة رئيسية: نختار أعلى جودة
+    if (body.contains('#EXT-X-STREAM-INF')) {
+      final List<String> lines = body.split('\n');
+      String? best;
+      int top = -1;
+      for (int i = 0; i + 1 < lines.length; i++) {
+        final RegExpMatch? m = RegExp(r'#EXT-X-STREAM-INF:.*?BANDWIDTH=(\d+)')
+            .firstMatch(lines[i]);
+        final int rate = int.tryParse(m?.group(1) ?? '') ?? -1;
+        if (rate > top) {
+          top = rate;
+          best = lines[i + 1].trim();
+        }
+      }
+      if (best == null) throw 'قائمة تشغيل غير صالحة';
+      t.url = Uri.parse(t.url).resolve(best).toString();
+      body = await fetchText(t.url, t.referer);
+    }
+    if (body.contains('#EXT-X-KEY') && !body.contains('METHOD=NONE')) {
       throw 'البث محمي';
+    }
     final Uri base = Uri.parse(t.url);
     final List<String> segs = <String>[];
     String? init;
@@ -2726,8 +2791,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         );
         return r.data!;
       } on DioException catch (e) {
-        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed)
+        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed) {
           rethrow;
+        }
         attempt++;
         if (attempt > retries) rethrow;
         await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
@@ -3031,7 +3097,7 @@ Widget bar(double f, {List<Color> cs = C.ocean, double h = 6}) {
       : TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0, end: f.clamp(0.0, 1.0).toDouble()),
           duration: const Duration(milliseconds: 350),
-          builder: (_, double v, __) {
+          builder: (_, double v, _) {
             return Align(
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
@@ -3054,7 +3120,7 @@ Widget thumbOf(Task t, {double w = 46, double h = 46, double r = 23}) {
           th,
           fit: BoxFit.cover,
           cacheWidth: 200,
-          errorBuilder: (_, __, ___) => thumbFall(t),
+          errorBuilder: (_, _, _) => thumbFall(t),
         )
       : thumbFall(t);
   return ClipRRect(
@@ -3126,7 +3192,7 @@ class MiniBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<MiniPlay?>(
       valueListenable: miniPlayer,
-      builder: (_, MiniPlay? m, __) {
+      builder: (_, MiniPlay? m, _) {
         if (m == null) return const SizedBox.shrink();
         return Container(
           margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
@@ -3150,7 +3216,7 @@ class MiniBar extends StatelessWidget {
               ),
               ValueListenableBuilder<VideoPlayerValue>(
                 valueListenable: m.controller,
-                builder: (_, VideoPlayerValue v, __) => IconButton(
+                builder: (_, VideoPlayerValue v, _) => IconButton(
                   onPressed: toggleMini,
                   icon: Icon(
                     v.isPlaying
@@ -3185,6 +3251,15 @@ class _RootState extends State<Root> {
   void initState() {
     super.initState();
     tabIdx.addListener(onTab);
+    store.addListener(checkMini);
+  }
+
+  // يغلق المشغّل المصغّر إذا حُذف ملفه
+  void checkMini() {
+    final Task? t = miniPlayer.value?.task;
+    if (t != null && (!store.tasks.contains(t) || t.folder == '__trash')) {
+      unawaited(closeMini());
+    }
   }
 
   void onTab() {
@@ -3194,6 +3269,7 @@ class _RootState extends State<Root> {
   @override
   void dispose() {
     tabIdx.removeListener(onTab);
+    store.removeListener(checkMini);
     super.dispose();
   }
 
@@ -3237,7 +3313,7 @@ class _RootState extends State<Root> {
         ),
         bottomNavigationBar: ListenableBuilder(
           listenable: store,
-          builder: (_, __) {
+          builder: (_, _) {
             return SafeArea(
               top: false,
               child: Column(
@@ -3422,6 +3498,12 @@ bool isLaqtaLink(String u) {
     'youtu.be',
     'tiktok.com',
     'instagram.com',
+    'facebook.com',
+    'fb.watch',
+    'x.com',
+    'twitter.com',
+    'pinterest.com',
+    'pin.it',
   ].any((String d) => h == d || h.endsWith('.$d'));
 }
 
@@ -3491,7 +3573,7 @@ class _BrowserHostState extends State<BrowserHost> {
       );
       w.setJavaScriptMode(JavaScriptMode.unrestricted);
       w.setBackgroundColor(Colors.black);
-      w.setUserAgent(uaMobile);
+      w.setUserAgent(Platform.isIOS ? uaIPhone : uaMobile);
       w.addJavaScriptChannel('Lq', onMessageReceived: onMsg);
       w.setNavigationDelegate(
         NavigationDelegate(
@@ -3511,7 +3593,16 @@ class _BrowserHostState extends State<BrowserHost> {
     }
   }
 
+  void _inline() {
+    if (!Platform.isIOS) return;
+    unawaited(
+      c?.runJavaScript(kInline).catchError((Object e) {}) ??
+          Future<void>.value(),
+    );
+  }
+
   void onPageStarted(String u) {
+    _inline();
     if (isTikTokAppLink(u)) {
       stopProbe();
       return;
@@ -3526,6 +3617,7 @@ class _BrowserHostState extends State<BrowserHost> {
   }
 
   void onProgress(int p) {
+    _inline();
     if (mounted) setState(() => prog = p);
   }
 
@@ -3548,6 +3640,7 @@ class _BrowserHostState extends State<BrowserHost> {
   }
 
   void onPageFinished(String u) {
+    _inline();
     if (isTikTokAppLink(u)) {
       stopProbe();
       return;
@@ -3718,7 +3811,7 @@ class _BrowserHostState extends State<BrowserHost> {
     }
     if (!mounted) return;
     final bool youtube = link.contains('youtu');
-    final bool insta = link.contains('instagram.com');
+    final bool insta = !youtube && !link.contains('tiktok.com');
     final (String, bool)? pick = await sheet<(String, bool)>(context, (
       BuildContext x,
     ) {
@@ -3972,8 +4065,9 @@ class _BrowserHostState extends State<BrowserHost> {
               children: <Widget>[
                 IconButton(
                   onPressed: () async {
-                    if (w != null && await w.canGoForward())
+                    if (w != null && await w.canGoForward()) {
                       unawaited(w.goForward());
+                    }
                   },
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(
@@ -4002,7 +4096,7 @@ class _BrowserHostState extends State<BrowserHost> {
   Widget topProgress() {
     return ListenableBuilder(
       listenable: store,
-      builder: (_, __) {
+      builder: (_, _) {
         bool any = false;
         for (final Task t in store.active) {
           if (t.total > 0) any = true;
@@ -4886,8 +4980,9 @@ class _SourcesPageState extends State<SourcesPage> {
     final List<Widget> srcKids = <Widget>[];
     for (int i = 0; i < kSources.length; i++) {
       srcKids.add(sourceRow(kSources[i]));
-      if (i != kSources.length - 1)
+      if (i != kSources.length - 1) {
         srcKids.add(const Divider(height: 1, color: C.line));
+      }
     }
 
     return SafeArea(
@@ -5132,7 +5227,7 @@ class DownloadsPage extends StatelessWidget {
       bottom: false,
       child: ListenableBuilder(
         listenable: store,
-        builder: (_, __) {
+        builder: (_, _) {
           final List<Task> a = store.active;
           final bool anyRun = a.any(
             (Task t) => t.running || t.state == TS.queued,
@@ -5145,8 +5240,9 @@ class DownloadsPage extends StatelessWidget {
             ),
             const Spacer(),
           ];
-          if (store.speedSum > 0)
+          if (store.speedSum > 0) {
             head.add(chip('⚡ ${fSpeed(store.speedSum)}', C.lime));
+          }
           if (anyRun) {
             head.add(
               IconButton(
@@ -5255,8 +5351,9 @@ class TaskCard extends StatelessWidget {
       chip(t.quality, C.violet),
       chip(label, col),
     ];
-    if (t.running && t.liveConns > 0)
+    if (t.running && t.liveConns > 0) {
       chipKids.add(chip('${t.liveConns} اتصال', C.cyan));
+    }
     if (t.merge) chipKids.add(chip('دمج', C.blue));
     if (t.silent) chipKids.add(chip('بدون صوت', C.amber));
 
@@ -5747,13 +5844,14 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             const SizedBox(height: 10),
           ];
-          if (items.isEmpty)
+          if (items.isEmpty) {
             kids.add(
               const Text(
                 'القائمة فارغة.',
                 style: TextStyle(color: C.dim, fontSize: 12),
               ),
             );
+          }
           for (final Task t in items) {
             kids.add(
               Padding(
@@ -5911,7 +6009,7 @@ class _LibraryPageState extends State<LibraryPage> {
       bottom: false,
       child: ListenableBuilder(
         listenable: store,
-        builder: (_, __) {
+        builder: (_, _) {
           final List<Task> items = view();
           final List<Task> tr = store.trash;
           final List<Widget> tail = <Widget>[];
@@ -6278,7 +6376,7 @@ class MorePage extends StatelessWidget {
       bottom: false,
       child: ListenableBuilder(
         listenable: store,
-        builder: (_, __) {
+        builder: (_, _) {
           final int n = store.files.length;
           int size = 0;
           for (final Task t in store.files) {
@@ -6297,7 +6395,7 @@ class MorePage extends StatelessWidget {
               ),
               const Center(
                 child: Text(
-                  'الإصدار 18.0',
+                  'الإصدار 18.1.1',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -6819,8 +6917,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void schedule() {
     hide?.cancel();
     hide = Timer(const Duration(seconds: 3), () {
-      if (mounted && (c?.value.isPlaying ?? false))
+      if (mounted && (c?.value.isPlaying ?? false)) {
         setState(() => showUi = false);
+      }
     });
   }
 
