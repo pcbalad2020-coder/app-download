@@ -1,8 +1,25 @@
-// laqta_api.dart — الإصدار 1.1.0 : جلب رابط الملف فقط (بدون تنزيل)
+// laqta_api.dart — الإصدار 1.2.0 : جلب رابط الملف فقط (بدون تنزيل)
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 const String _key = '3a77fa06d0msh7ff316946a8d280p188ff7jsnc764fa345462';
 const String _host = 'instagram-tiktok-youtube-downloader.p.rapidapi.com';
+
+/// المتبقي من حصة RapidAPI، كما ترسله الخدمة
+final ValueNotifier<String> laqtaQuota = ValueNotifier<String>('');
+
+void _readQuota(Headers? headers) {
+  if (headers == null) return;
+  for (final String kind in <String>['credits', 'requests']) {
+    final String? left = headers.value('x-ratelimit-$kind-remaining');
+    final String? all = headers.value('x-ratelimit-$kind-limit');
+    if (left != null && all != null) {
+      final String unit = kind == 'credits' ? 'نقطة' : 'طلب';
+      laqtaQuota.value = 'بقي $left من $all $unit';
+      return;
+    }
+  }
+}
 
 /// quality: 1080p / 720p / 360p أو audio
 Future<String> laqtaResolve(String url, String quality) async {
@@ -49,6 +66,7 @@ Future<String> laqtaResolve(String url, String quality) async {
             queryParameters: <String, String>{'url': url},
             options: opts,
           );
+    _readQuota(r.headers);
     final dynamic j = r.data;
     String? link = j['download_url'] as String?;
     for (final dynamic item in (j['items'] as List<dynamic>? ?? <dynamic>[])) {
@@ -57,6 +75,7 @@ Future<String> laqtaResolve(String url, String quality) async {
     if (link == null) throw 'تعذّر جلب الفيديو، قد يكون خاصاً أو محذوفاً';
     return link;
   } on DioException catch (e) {
+    if (e.requestOptions.uri.host == _host) _readQuota(e.response?.headers);
     final int code = e.response?.statusCode ?? 0;
     if (code == 429) throw 'انتهت الحصة المجانية أو الطلبات كثيرة';
     if (code == 401 || code == 403) throw 'مفتاح RapidAPI أو الاشتراك غير صالح';

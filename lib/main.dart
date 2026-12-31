@@ -30,7 +30,6 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:dio/dio.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:background_downloader/background_downloader.dart' as bd;
-import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
@@ -50,6 +49,21 @@ const String kInline = r"""
 (function(){
   if(window.__km2Inline) return;
   window.__km2Inline=true;
+  // لا ندع الصفحة تعرف أنها أصبحت في الخلفية
+  Object.defineProperty(document,'hidden',{get:function(){return false;}});
+  Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});
+  ['visibilitychange','webkitvisibilitychange','pagehide'].forEach(function(n){
+    window.addEventListener(n,function(e){e.stopImmediatePropagation();},true);
+  });
+  window.__km2Keep=function(){
+    window.__km2Video=Array.prototype.find.call(
+      document.querySelectorAll('video'),
+      function(v){return !v.paused&&!v.ended;})||window.__km2Video;
+  };
+  window.__km2Resume=function(){
+    var v=window.__km2Video;
+    if(v&&v.paused&&!v.ended) v.play().catch(function(){});
+  };
   function mark(v){
     v.setAttribute('playsinline','');
     v.setAttribute('webkit-playsinline','');
@@ -162,24 +176,21 @@ Future<Uint8List> headBytes(File f, int n) async {
 
 String sniffContainer(Uint8List h) {
   if (h.length < 8) return 'unknown';
-  if (h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3) {
+  if (h[0] == 0x1A && h[1] == 0x45 && h[2] == 0xDF && h[3] == 0xA3)
     return 'webm';
-  }
   final String box = String.fromCharCodes(h.sublist(4, 8));
   if (box == 'ftyp' ||
       box == 'moov' ||
       box == 'mdat' ||
       box == 'free' ||
-      box == 'skip') {
+      box == 'skip')
     return 'mp4';
-  }
   if (box == 'styp' || box == 'moof' || box == 'sidx') return 'frag';
   if (h[0] == 0x47) return 'ts';
   if (h[0] == 0x49 && h[1] == 0x44 && h[2] == 0x33) return 'mp3';
   if (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0) return 'mp3';
-  if (h[0] == 0x4F && h[1] == 0x67 && h[2] == 0x67 && h[3] == 0x53) {
+  if (h[0] == 0x4F && h[1] == 0x67 && h[2] == 0x67 && h[3] == 0x53)
     return 'ogg';
-  }
   return 'unknown';
 }
 
@@ -266,9 +277,8 @@ Uint8List _full(String t, Uint8List p) => _box(
 );
 
 Uint8List _mdatHead(int len) {
-  if (len + 8 <= 0xFFFFFFFF) {
+  if (len + 8 <= 0xFFFFFFFF)
     return _cat(<Uint8List>[_u32(len + 8), _tag('mdat')]);
-  }
   final Uint8List b = Uint8List(16);
   ByteData.sublistView(b).setUint32(0, 1);
   b.setRange(4, 8, _tag('mdat'));
@@ -300,9 +310,8 @@ _T? _readTrack(Uint8List d, _B trak, String want) {
   final List<_B> mb = _boxes(d, mdia.ps, mdia.pe);
   final _B? hdlr = _find(mb, 'hdlr');
   if (hdlr == null || hdlr.pe - hdlr.ps < 12) return null;
-  if (String.fromCharCodes(d.sublist(hdlr.ps + 8, hdlr.ps + 12)) != want) {
+  if (String.fromCharCodes(d.sublist(hdlr.ps + 8, hdlr.ps + 12)) != want)
     return null;
-  }
   final _B? mdhd = _find(mb, 'mdhd');
   final _B? minf = _find(mb, 'minf');
   if (mdhd == null || minf == null) return null;
@@ -514,7 +523,19 @@ Future<void> muxMp4(String vPath, String aPath, String outPath) async {
     dataLen += s.size;
   }
   final Uint8List head = _mdatHead(dataLen);
-  int cur = head.length;
+  final _B? ft = _find(_boxes(vd, 0, vd.length), 'ftyp');
+  final Uint8List ftyp = ft != null
+      ? Uint8List.sublistView(vd, ft.start, ft.end)
+      : _box(
+          'ftyp',
+          _cat(<Uint8List>[
+            _tag('isom'),
+            _u32(512),
+            _tag('isom'),
+            _tag('mp41'),
+          ]),
+        );
+  int cur = ftyp.length + head.length;
   final RandomAccessFile vr = await vf.open();
   final RandomAccessFile ar = await af.open();
   final File tmp = File('$outPath.mtmp');
@@ -575,18 +596,6 @@ Future<void> muxMp4(String vPath, String aPath, String outPath) async {
       _box('mvex', _cat(<Uint8List>[trex1, trex2])),
     ]),
   );
-  final _B? ft = _find(_boxes(vd, 0, vd.length), 'ftyp');
-  final Uint8List ftyp = ft != null
-      ? Uint8List.sublistView(vd, ft.start, ft.end)
-      : _box(
-          'ftyp',
-          _cat(<Uint8List>[
-            _tag('isom'),
-            _u32(512),
-            _tag('isom'),
-            _tag('mp41'),
-          ]),
-        );
   final IOSink sink = File(outPath).openWrite();
   try {
     sink.add(ftyp);
@@ -611,6 +620,58 @@ Future<void> muxMp4(String vPath, String aPath, String outPath) async {
     await sink.close();
   }
   if (await tmp.exists()) await tmp.delete().catchError((_) => tmp);
+}
+
+/// يستخرج مسار الصوت من ملف MP4 إلى M4A دون إعادة ترميز
+Future<void> extractM4a(String inPath, String outPath) async {
+  final Uint8List d = await File(inPath).readAsBytes();
+  final _B? moovIn = _find(_boxes(d, 0, d.length), 'moov');
+  if (moovIn == null) throw 'هذا الملف لا يدعم استخراج الصوت';
+  _T? at;
+  for (final _B b in _boxes(d, moovIn.ps, moovIn.pe)) {
+    if (b.type == 'trak') at ??= _readTrack(d, b, 'soun');
+  }
+  final _B? mvhd = _find(_boxes(d, moovIn.ps, moovIn.pe), 'mvhd');
+  if (at == null || mvhd == null) throw 'لا يوجد صوت يمكن استخراجه';
+
+  final Uint8List ftyp = _box(
+    'ftyp',
+    _cat(<Uint8List>[_tag('M4A '), _u32(0), _tag('M4A '), _tag('isom')]),
+  );
+  int length = 0;
+  for (final _S s in at.samples) {
+    if (s.offset + s.size > d.length) throw 'الملف غير مكتمل';
+    length += s.size;
+  }
+  final Uint8List head = _mdatHead(length);
+  final BytesBuilder data = BytesBuilder(copy: false);
+  int cur = ftyp.length + head.length;
+  for (int i = 0; i < at.samples.length; i++) {
+    final _S s = at.samples[i];
+    at.offs[i] = cur;
+    data.add(Uint8List.sublistView(d, s.offset, s.offset + s.size));
+    cur += s.size;
+  }
+
+  // مدة الملف الجديد هي مدة الصوت
+  final Uint8List mv = Uint8List.fromList(
+    Uint8List.sublistView(d, mvhd.start, mvhd.end),
+  );
+  if (d[mvhd.ps] == 0) {
+    final ByteData view = ByteData.sublistView(mv);
+    final int scale = view.getUint32(20);
+    view.setUint32(24, (at.total * scale / at.ts).round());
+  }
+  final IOSink sink = File(outPath).openWrite();
+  try {
+    sink.add(ftyp);
+    sink.add(head);
+    sink.add(data.takeBytes());
+    sink.add(_box('moov', _cat(<Uint8List>[mv, _trak(d, at, 1, false)])));
+    await sink.flush();
+  } finally {
+    await sink.close();
+  }
 }
 
 // ══════════════════ الهوية ══════════════════
@@ -774,9 +835,8 @@ Future<void> openExt(String p) async {
       await Process.run('cmd', <String>['/c', 'start', '', p]);
     } else if (Platform.isAndroid || Platform.isIOS) {
       final OpenResult r = await OpenFilex.open(p);
-      if (r.type != ResultType.done) {
+      if (r.type != ResultType.done)
         snack('تعذر الفتح', ic: Icons.error_rounded, col: C.red);
-      }
     } else if (Platform.isMacOS) {
       await Process.run('open', <String>[p]);
     } else {
@@ -856,6 +916,81 @@ class AppScroll extends MaterialScrollBehavior {
   }
 }
 
+/// شريط التنزيل أعلى كل الشاشات
+class DownloadStrip extends StatelessWidget {
+  final Widget child;
+  const DownloadStrip({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: store,
+      child: child,
+      builder: (BuildContext context, Widget? page) {
+        final List<Task> run = store.active
+            .where((Task t) => t.running)
+            .toList();
+        final MediaQueryData mq = MediaQuery.of(context);
+        final bool show =
+            run.isNotEmpty && mq.orientation == Orientation.portrait;
+        final bool known = run.any((Task t) => t.total > 0);
+        final int percent = store.pctAll;
+        return Column(
+          children: <Widget>[
+            if (show)
+              Material(
+                color: C.card,
+                child: InkWell(
+                  onTap: () => tabIdx.value = 1,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(14, mq.padding.top + 4, 14, 6),
+                    child: Column(
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                run.length == 1
+                                    ? run.first.title
+                                    : 'جارٍ تنزيل ${run.length} ملفات',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                            ),
+                            Text(
+                              known ? '$percent%' : '…',
+                              style: const TextStyle(
+                                color: C.cyan,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        bar(known ? percent / 100 : -1, cs: C.turbo, h: 5),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              const SizedBox.shrink(),
+            Expanded(
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: show,
+                child: page!,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
 class TarabApp extends StatelessWidget {
   const TarabApp({super.key});
   @override
@@ -874,6 +1009,8 @@ class TarabApp extends StatelessWidget {
       ],
       theme: buildTheme(),
       scrollBehavior: const AppScroll(),
+      builder: (BuildContext context, Widget? child) =>
+          DownloadStrip(child: child!),
       home: const Splash(),
     );
   }
@@ -905,7 +1042,7 @@ class _WaveLogoState extends State<WaveLogo>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: c,
-      builder: (_, _) {
+      builder: (_, __) {
         return CustomPaint(
           size: Size(widget.size * 2.6, widget.size),
           painter: _LogoPainter(c.value, widget.size),
@@ -1347,7 +1484,7 @@ const List<Source> kSources = <Source>[
   ),
   Source(
     'يوتيوب',
-    'https://m.youtube.com/shorts',
+    'https://m.youtube.com',
     'مقاطع Shorts',
     Icons.play_circle_fill_rounded,
     <Color>[Color(0xFFFF0033), Color(0xFF9E0019)],
@@ -1396,15 +1533,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
 
   final List<Task> tasks = <Task>[];
   final List<Playlist> lists = <Playlist>[];
-  final Map<String, int> positions = <String, int>{};
-
-  Duration positionOf(String id) => Duration(seconds: positions[id] ?? 0);
-
-  void setPosition(String id, Duration d) {
-    positions[id] = d.inSeconds;
-    save();
-  }
-
   final List<String> folders = <String>[];
   final List<String> logs = <String>[];
   final Set<String> selected = <String>{};
@@ -1511,9 +1639,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         parallelMerge = (j['parallelMerge'] ?? true) as bool;
         wakeLock = (j['wakeLock'] ?? true) as bool;
         autoStart = (j['autoStart'] ?? true) as bool;
-        (j['positions'] as Map? ?? <dynamic, dynamic>{}).forEach(
-          (dynamic k, dynamic v) => positions[k as String] = v as int,
-        );
+        laqtaQuota.value = (j['quota'] ?? '') as String;
         for (final dynamic e in (j['folders'] as List? ?? <dynamic>[])) {
           folders.add(e as String);
         }
@@ -1522,6 +1648,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         }
         for (final dynamic raw in (j['tasks'] as List? ?? <dynamic>[])) {
           final Task t = Task.fromJson(Map<String, dynamic>.from(raw as Map));
+          // مسار التطبيق يتغير على iOS بعد إعادة التثبيت
+          final int cut = t.path.indexOf('/Tarab/');
+          if (cut >= 0) t.path = '$dir/${t.path.substring(cut + 7)}';
           if (t.isDone || t.folder == '__trash') {
             if (await File(t.path).exists()) tasks.add(t);
           } else {
@@ -1547,6 +1676,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       log('load: $e');
     }
+    await recoverFiles();
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) {
       bool any = false;
       for (final Task t in tasks) {
@@ -1570,6 +1700,84 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_wake(wakeLock && _appResumed && anyRunning));
   }
 
+  /// يعيد إلى المكتبة أي ملف موجود في المجلد وغير مسجل
+  Future<void> recoverFiles() async {
+    try {
+      final Set<String> known = tasks.map((Task t) => t.path).toSet();
+      bool added = false;
+      await for (final FileSystemEntity f in Directory(dir).list()) {
+        if (f is! File || known.contains(f.path)) continue;
+        final String name = f.path.split('/').last;
+        final int dot = name.lastIndexOf('.');
+        if (dot <= 0) continue;
+        final String ext = name.substring(dot + 1).toLowerCase();
+        const List<String> media = <String>[
+          'mp4',
+          'm4a',
+          'mp3',
+          'webm',
+          'mkv',
+          'ts',
+          'ogg',
+        ];
+        if (!media.contains(ext)) continue;
+        final FileStat info = await f.stat();
+        if (info.size < 2048) continue;
+        tasks.add(
+          Task(
+            id: nid(),
+            title: name.substring(0, dot),
+            url: '',
+            path: f.path,
+            quality: ext.toUpperCase(),
+            ext: ext,
+            audio: ext == 'm4a' || ext == 'mp3' || ext == 'ogg',
+            vTotal: info.size,
+            state: TS.done,
+            created: info.modified,
+            finished: info.modified,
+          ),
+        );
+        added = true;
+      }
+      if (added) save();
+    } catch (e) {
+      log('recover: $e');
+    }
+  }
+
+  Future<void> extractAudio(Task t) async {
+    snack('جارٍ استخراج الصوت…', ic: Icons.graphic_eq_rounded, col: C.cyan);
+    try {
+      final String base = '${safeName(t.title)} [صوت]';
+      final String out = await uniq(dir, base, 'm4a');
+      await extractM4a(t.path, out);
+      tasks.insert(
+        0,
+        Task(
+          id: nid(),
+          title: base,
+          url: '',
+          path: out,
+          quality: 'صوت',
+          ext: 'm4a',
+          audio: true,
+          vTotal: await File(out).length(),
+          durSec: t.durSec,
+          thumb: t.thumb,
+          state: TS.done,
+          finished: DateTime.now(),
+        ),
+      );
+      save();
+      notifyListeners();
+      snack('تم استخراج الصوت إلى المكتبة');
+    } catch (e) {
+      log('extract: $e');
+      snack(errText(e), ic: Icons.error_rounded, col: C.red);
+    }
+  }
+
   void save() {
     _saveT?.cancel();
     _saveT = Timer(const Duration(milliseconds: 600), () async {
@@ -1585,7 +1793,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'wakeLock': wakeLock,
           'autoStart': autoStart,
           'folders': folders,
-          'positions': positions,
+          'quota': laqtaQuota.value,
           'lists': lists.map((Playlist p) => p.toJson()).toList(),
           'tasks': tasks.map((Task t) => t.toJson()).toList(),
         };
@@ -1907,9 +2115,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       final int it = itag != 0 ? itag : (int.tryParse(qp['itag'] ?? '') ?? 0);
       final int cl = len > 0 ? len : (int.tryParse(qp['clen'] ?? '') ?? 0);
       String mm = mime;
-      if (mm.isEmpty && qp['mime'] != null) {
+      if (mm.isEmpty && qp['mime'] != null)
         mm = Uri.decodeComponent(qp['mime']!);
-      }
       final ItagInfo? info = kItags[it];
       String kind;
       String cont;
@@ -1942,11 +2149,10 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           if (m != null) hh = int.tryParse(m.group(1) ?? '') ?? 0;
         }
       }
-      if (mm.isEmpty) {
+      if (mm.isEmpty)
         mm = cont == 'webm'
             ? 'video/webm'
             : (cont == 'm4a' ? 'audio/mp4' : 'video/mp4');
-      }
       String label;
       if (kind == 'audio') {
         label = kb > 0
@@ -2650,9 +2856,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         if (c.done >= c.len) return;
         attempt = 0;
       } on DioException catch (e) {
-        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed) {
+        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed)
           rethrow;
-        }
         if (e.response?.statusCode == 403) rethrow;
         attempt++;
         if (attempt > retries) rethrow;
@@ -2722,9 +2927,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       t.url = Uri.parse(t.url).resolve(best).toString();
       body = await fetchText(t.url, t.referer);
     }
-    if (body.contains('#EXT-X-KEY') && !body.contains('METHOD=NONE')) {
+    if (body.contains('#EXT-X-KEY') && !body.contains('METHOD=NONE'))
       throw 'البث محمي';
-    }
     final Uri base = Uri.parse(t.url);
     final List<String> segs = <String>[];
     String? init;
@@ -2791,9 +2995,8 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         );
         return r.data!;
       } on DioException catch (e) {
-        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed) {
+        if (e.type == DioExceptionType.cancel || t.stopReq || t.removed)
           rethrow;
-        }
         attempt++;
         if (attempt > retries) rethrow;
         await Future<void>.delayed(Duration(milliseconds: 500 * attempt));
@@ -3097,7 +3300,7 @@ Widget bar(double f, {List<Color> cs = C.ocean, double h = 6}) {
       : TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0, end: f.clamp(0.0, 1.0).toDouble()),
           duration: const Duration(milliseconds: 350),
-          builder: (_, double v, _) {
+          builder: (_, double v, __) {
             return Align(
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
@@ -3120,7 +3323,7 @@ Widget thumbOf(Task t, {double w = 46, double h = 46, double r = 23}) {
           th,
           fit: BoxFit.cover,
           cacheWidth: 200,
-          errorBuilder: (_, _, _) => thumbFall(t),
+          errorBuilder: (_, __, ___) => thumbFall(t),
         )
       : thumbFall(t);
   return ClipRRect(
@@ -3159,7 +3362,6 @@ Future<void> closeMini() async {
   if (m == null) return;
   miniPlayer.value = null;
   miniChannel.setMethodCallHandler(null);
-  store.setPosition(m.task.id, m.controller.value.position);
   await m.controller.dispose();
   try {
     await miniChannel.invokeMethod<void>('playbackStop');
@@ -3192,7 +3394,7 @@ class MiniBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<MiniPlay?>(
       valueListenable: miniPlayer,
-      builder: (_, MiniPlay? m, _) {
+      builder: (_, MiniPlay? m, __) {
         if (m == null) return const SizedBox.shrink();
         return Container(
           margin: const EdgeInsets.fromLTRB(14, 0, 14, 6),
@@ -3216,7 +3418,7 @@ class MiniBar extends StatelessWidget {
               ),
               ValueListenableBuilder<VideoPlayerValue>(
                 valueListenable: m.controller,
-                builder: (_, VideoPlayerValue v, _) => IconButton(
+                builder: (_, VideoPlayerValue v, __) => IconButton(
                   onPressed: toggleMini,
                   icon: Icon(
                     v.isPlaying
@@ -3244,13 +3446,45 @@ class Root extends StatefulWidget {
   State<Root> createState() => _RootState();
 }
 
-class _RootState extends State<Root> {
+class _RootState extends State<Root> with WidgetsBindingObserver {
+  String _lastLink = '';
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_checkClipboard());
+  }
+
+  Future<void> _checkClipboard() async {
+    try {
+      final ClipboardData? data = await Clipboard.getData('text/plain');
+      final String link =
+          RegExp(r'https?://\S+').firstMatch(data?.text ?? '')?.group(0) ?? '';
+      if (!mounted || link == _lastLink || !isLaqtaLink(link)) return;
+      _lastLink = link;
+      snack(
+        'رابط فيديو منسوخ',
+        ic: Icons.content_paste_go_rounded,
+        col: C.cyan,
+        act: 'فتح',
+        onAct: () => navKey.currentState?.push(
+          MaterialPageRoute<void>(builder: (_) => BrowserHost(link)),
+        ),
+      );
+    } catch (e) {
+      store.log('clipboard: $e');
+    }
+  }
+
   int i = 0;
 
   @override
   void initState() {
     super.initState();
     tabIdx.addListener(onTab);
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_checkClipboard());
+    });
     store.addListener(checkMini);
   }
 
@@ -3269,6 +3503,7 @@ class _RootState extends State<Root> {
   @override
   void dispose() {
     tabIdx.removeListener(onTab);
+    WidgetsBinding.instance.removeObserver(this);
     store.removeListener(checkMini);
     super.dispose();
   }
@@ -3313,7 +3548,7 @@ class _RootState extends State<Root> {
         ),
         bottomNavigationBar: ListenableBuilder(
           listenable: store,
-          builder: (_, _) {
+          builder: (_, __) {
             return SafeArea(
               top: false,
               child: Column(
@@ -3535,7 +3770,39 @@ class BrowserHost extends StatefulWidget {
   State<BrowserHost> createState() => _BrowserHostState();
 }
 
-class _BrowserHostState extends State<BrowserHost> {
+class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
+  Future<void> _js(String code) async {
+    try {
+      await c?.runJavaScript(code);
+    } catch (e) {
+      store.log('webview: $e');
+    }
+  }
+
+  Future<void> _backgroundAudio() async {
+    try {
+      final AudioSession session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+      await session.setActive(true);
+    } catch (e) {
+      store.log('audio: $e');
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) {
+      unawaited(_js('window.__km2Video=null;window.__km2Keep&&__km2Keep();'));
+    } else if (state == AppLifecycleState.paused) {
+      // النظام يوقف الفيديو بعد لحظة من الخروج، فنعيد تشغيله
+      for (final int ms in <int>[200, 800, 1600]) {
+        Future<void>.delayed(Duration(milliseconds: ms), () {
+          if (mounted) unawaited(_js('window.__km2Resume&&__km2Resume();'));
+        });
+      }
+    }
+  }
+
   WebViewController? c;
   final TextEditingController urlC = TextEditingController();
   String cur = '';
@@ -3560,6 +3827,8 @@ class _BrowserHostState extends State<BrowserHost> {
     cur = widget.url;
     urlC.text = widget.url;
     if (!ok) return;
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_backgroundAudio());
     try {
       final PlatformWebViewControllerCreationParams params =
           WebViewPlatform.instance is WebKitWebViewPlatform
@@ -3594,7 +3863,6 @@ class _BrowserHostState extends State<BrowserHost> {
   }
 
   void _inline() {
-    if (!Platform.isIOS) return;
     unawaited(
       c?.runJavaScript(kInline).catchError((Object e) {}) ??
           Future<void>.value(),
@@ -3874,6 +4142,7 @@ class _BrowserHostState extends State<BrowserHost> {
     snack('جارٍ تجهيز الرابط…', ic: Icons.hourglass_top_rounded, col: C.cyan);
     try {
       final String url = await laqtaResolve(link, quality);
+      store.save();
       final bool audio = quality == 'audio';
       final StreamOpt opt = StreamOpt(
         url: url,
@@ -3988,6 +4257,7 @@ class _BrowserHostState extends State<BrowserHost> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     probeTimer?.cancel();
     urlC.dispose();
     store.web = null;
@@ -4065,9 +4335,8 @@ class _BrowserHostState extends State<BrowserHost> {
               children: <Widget>[
                 IconButton(
                   onPressed: () async {
-                    if (w != null && await w.canGoForward()) {
+                    if (w != null && await w.canGoForward())
                       unawaited(w.goForward());
-                    }
                   },
                   visualDensity: VisualDensity.compact,
                   icon: const Icon(
@@ -4090,38 +4359,6 @@ class _BrowserHostState extends State<BrowserHost> {
           ),
         ],
       ),
-    );
-  }
-
-  Widget topProgress() {
-    return ListenableBuilder(
-      listenable: store,
-      builder: (_, _) {
-        bool any = false;
-        for (final Task t in store.active) {
-          if (t.total > 0) any = true;
-        }
-        if (!any) return const SizedBox.shrink();
-        final int p = store.pctAll;
-        return SizedBox(
-          height: 16,
-          child: Stack(
-            children: <Widget>[
-              Positioned.fill(child: bar(p / 100, cs: C.turbo, h: 16)),
-              Center(
-                child: Text(
-                  '$p%  •  ${store.liveConns} اتصال',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w900,
-                    color: Colors.black,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 
@@ -4187,7 +4424,6 @@ class _BrowserHostState extends State<BrowserHost> {
           children: <Widget>[
             toolbar(),
             if (downloading) downloadProgressView(),
-            topProgress(),
             if (prog < 100) bar(prog / 100, cs: C.ocean, h: 2.5),
             Expanded(child: Stack(children: body)),
           ],
@@ -4980,9 +5216,8 @@ class _SourcesPageState extends State<SourcesPage> {
     final List<Widget> srcKids = <Widget>[];
     for (int i = 0; i < kSources.length; i++) {
       srcKids.add(sourceRow(kSources[i]));
-      if (i != kSources.length - 1) {
+      if (i != kSources.length - 1)
         srcKids.add(const Divider(height: 1, color: C.line));
-      }
     }
 
     return SafeArea(
@@ -5112,7 +5347,7 @@ class _SourcesPageState extends State<SourcesPage> {
               bigBtn('يوتيوب', Icons.play_arrow_rounded, const <Color>[
                 Color(0xFFFF0033),
                 Color(0xFFB3001B),
-              ], () => open('https://m.youtube.com/shorts')),
+              ], () => open('https://m.youtube.com')),
               const SizedBox(width: 10),
               bigBtn('ريلز إنستا', Icons.camera_alt_rounded, const <Color>[
                 Color(0xFFFF7A18),
@@ -5227,7 +5462,7 @@ class DownloadsPage extends StatelessWidget {
       bottom: false,
       child: ListenableBuilder(
         listenable: store,
-        builder: (_, _) {
+        builder: (_, __) {
           final List<Task> a = store.active;
           final bool anyRun = a.any(
             (Task t) => t.running || t.state == TS.queued,
@@ -5240,9 +5475,8 @@ class DownloadsPage extends StatelessWidget {
             ),
             const Spacer(),
           ];
-          if (store.speedSum > 0) {
+          if (store.speedSum > 0)
             head.add(chip('⚡ ${fSpeed(store.speedSum)}', C.lime));
-          }
           if (anyRun) {
             head.add(
               IconButton(
@@ -5351,9 +5585,8 @@ class TaskCard extends StatelessWidget {
       chip(t.quality, C.violet),
       chip(label, col),
     ];
-    if (t.running && t.liveConns > 0) {
+    if (t.running && t.liveConns > 0)
       chipKids.add(chip('${t.liveConns} اتصال', C.cyan));
-    }
     if (t.merge) chipKids.add(chip('دمج', C.blue));
     if (t.silent) chipKids.add(chip('بدون صوت', C.amber));
 
@@ -5658,6 +5891,11 @@ class _LibraryPageState extends State<LibraryPage> {
               }
             },
           ),
+          if (t.ext == 'mp4')
+            act(Icons.graphic_eq_rounded, C.cyan, 'استخراج الصوت', () {
+              nav.pop();
+              unawaited(store.extractAudio(t));
+            }),
           act(Icons.open_in_new_rounded, C.violet, 'فتح بمشغل خارجي', () {
             nav.pop();
             unawaited(openExt(t.path));
@@ -5844,14 +6082,13 @@ class _LibraryPageState extends State<LibraryPage> {
             ),
             const SizedBox(height: 10),
           ];
-          if (items.isEmpty) {
+          if (items.isEmpty)
             kids.add(
               const Text(
                 'القائمة فارغة.',
                 style: TextStyle(color: C.dim, fontSize: 12),
               ),
             );
-          }
           for (final Task t in items) {
             kids.add(
               Padding(
@@ -6009,7 +6246,7 @@ class _LibraryPageState extends State<LibraryPage> {
       bottom: false,
       child: ListenableBuilder(
         listenable: store,
-        builder: (_, _) {
+        builder: (_, __) {
           final List<Task> items = view();
           final List<Task> tr = store.trash;
           final List<Widget> tail = <Widget>[];
@@ -6376,7 +6613,7 @@ class MorePage extends StatelessWidget {
       bottom: false,
       child: ListenableBuilder(
         listenable: store,
-        builder: (_, _) {
+        builder: (_, __) {
           final int n = store.files.length;
           int size = 0;
           for (final Task t in store.files) {
@@ -6395,7 +6632,7 @@ class MorePage extends StatelessWidget {
               ),
               const Center(
                 child: Text(
-                  'الإصدار 18.1.1',
+                  'الإصدار 18.6',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -6409,10 +6646,6 @@ class MorePage extends StatelessWidget {
                   stat('القوائم', '${store.lists.length}', C.violet),
                 ],
               ),
-              row(Icons.folder_rounded, C.amber, 'مجلد الحفظ', store.dir, () {
-                unawaited(Clipboard.setData(ClipboardData(text: store.dir)));
-                snack('نُسخ المسار', ic: Icons.copy_rounded, col: C.cyan);
-              }),
               row(
                 Icons.help_outline_rounded,
                 C.cyan,
@@ -6422,14 +6655,15 @@ class MorePage extends StatelessWidget {
                   sheet<void>(context, (_) => const HelpSheet());
                 },
               ),
-              row(
-                Icons.bug_report_rounded,
-                C.violet,
-                'سجل التشخيص',
-                '${store.logs.length} سجل',
-                () {
-                  sheet<void>(context, (_) => const LogSheet());
-                },
+              ValueListenableBuilder<String>(
+                valueListenable: laqtaQuota,
+                builder: (_, String q, __) => row(
+                  Icons.data_usage_rounded,
+                  C.green,
+                  'حصة RapidAPI',
+                  q.isEmpty ? 'تظهر بعد أول تحميل من يوتيوب أو إنستغرام' : q,
+                  () {},
+                ),
               ),
               row(
                 Icons.delete_sweep_rounded,
@@ -6485,57 +6719,10 @@ class MorePage extends StatelessWidget {
                   }
                 },
               ),
-              const SizedBox(height: 14),
-              const Text(
-                '⚖️ نزّل فقط ما تملك حق تنزيله. الدمج والتجميع يتمان داخل جهازك بالكامل.',
-                style: TextStyle(color: C.dim, fontSize: 11, height: 1.9),
-              ),
             ],
           );
         },
       ),
-    );
-  }
-}
-
-class LogSheet extends StatelessWidget {
-  const LogSheet({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final List<Widget> kids = <Widget>[
-      const Text(
-        'سجل التشخيص',
-        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900),
-      ),
-      const SizedBox(height: 10),
-    ];
-    if (store.logs.isEmpty) {
-      kids.add(
-        const Text(
-          'لا أخطاء مسجلة — كل شيء يعمل.',
-          style: TextStyle(color: C.green, fontSize: 12),
-        ),
-      );
-    }
-    for (final String l in store.logs.take(24)) {
-      kids.add(
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Text(
-              l,
-              style: const TextStyle(color: C.dim, fontSize: 10, height: 1.5),
-            ),
-          ),
-        ),
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: kids,
     );
   }
 }
@@ -6724,11 +6911,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       x.addListener(tick);
       await x.setLooping(loop);
       await x.setPlaybackSpeed(speed);
-      final Duration at = store.positionOf(currentTask.id);
-      if (at.inSeconds > 5 &&
-          at < x.value.duration - const Duration(seconds: 5)) {
-        await x.seekTo(at);
-      }
       await x.play();
       _syncPlayerWakelock();
       unawaited(_syncPlaybackService(true, force: true));
@@ -6771,11 +6953,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     _syncPlayerWakelock();
     unawaited(_syncPlaybackService(c?.value.isPlaying ?? false));
-    final int second = c?.value.position.inSeconds ?? 0;
-    if (second != _savedSecond && second % 5 == 0) {
-      _savedSecond = second;
-      _remember();
-    }
     setState(() {});
   }
 
@@ -6859,7 +7036,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final Task next = videos[nextIndex];
     _changingTrack = true;
     try {
-      _remember();
       final VideoPlayerController? old = c;
       c = null;
       old?.removeListener(tick);
@@ -6883,7 +7059,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _exitPlayer() async {
     if (full) toggleFull();
-    _remember();
     final VideoPlayerController? x = c;
     if (ready && x != null) {
       // نسلّم المشغّل للشريط المصغّر دون إيقافه
@@ -6899,13 +7074,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   bool _handedOff = false;
-  int _savedSecond = -1;
-
-  void _remember() {
-    final VideoPlayerController? x = c;
-    if (x != null && ready) store.setPosition(currentTask.id, x.value.position);
-  }
-
   Offset? _doubleTapAt;
 
   void _onDoubleTap() {
@@ -6917,9 +7085,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void schedule() {
     hide?.cancel();
     hide = Timer(const Duration(seconds: 3), () {
-      if (mounted && (c?.value.isPlaying ?? false)) {
+      if (mounted && (c?.value.isPlaying ?? false))
         setState(() => showUi = false);
-      }
     });
   }
 
@@ -6951,7 +7118,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       super.dispose();
       return;
     }
-    _remember();
     _playbackChannel.setMethodCallHandler(null);
     if (_playbackServiceActive) unawaited(_stopPlaybackService());
     final VideoPlayerController? old = c;
