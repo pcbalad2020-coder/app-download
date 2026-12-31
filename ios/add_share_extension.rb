@@ -44,10 +44,12 @@ File.write('Share/ShareViewController.swift', <<~'SWIFT')
       if let range = found,
          let link = String(text[range]).addingPercentEncoding(withAllowedCharacters: allowed),
          let url = URL(string: "km2music://add?url=" + link) {
-        var responder: UIResponder? = self
+        let selector = NSSelectorFromString("openURL:options:completionHandler:")
+        var responder: UIResponder? = self.next
         while let current = responder {
-          if let app = current as? UIApplication {
-            app.open(url, options: [:], completionHandler: nil)
+          if current.responds(to: selector), let imp = current.method(for: selector) {
+            typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
+            unsafeBitCast(imp, to: Open.self)(current, selector, url as NSURL, NSDictionary(), nil)
             break
           }
           responder = current.next
@@ -102,7 +104,7 @@ target.build_configurations.each do |c|
     'SWIFT_VERSION' => '5.0',
     'TARGETED_DEVICE_FAMILY' => '1,2',
     'IPHONEOS_DEPLOYMENT_TARGET' => '15.0',
-    'APPLICATION_EXTENSION_API_ONLY' => 'NO',
+    'APPLICATION_EXTENSION_API_ONLY' => 'YES',
     'SKIP_INSTALL' => 'YES'
   )
 end
