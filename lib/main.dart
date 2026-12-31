@@ -678,11 +678,15 @@ Future<void> extractM4a(String inPath, String outPath) async {
 // ══════════════════ الهوية ══════════════════
 
 class C {
-  static const Color bg = Color(0xFF000000);
-  static const Color surface = Color(0xFF0D0F13);
-  static const Color card = Color(0xFF15181E);
-  static const Color line = Color(0xFF23262E);
-  static const Color cyan = Color(0xFF22D3EE);
+  static bool dark = true;
+  static Color _p(int night, int day) => Color(dark ? night : day);
+  static Color get bg => _p(0xFF05060D, 0xFFF3F6FD);
+  static Color get surface => _p(0xFF0E1120, 0xFFFFFFFF);
+  static Color get card => _p(0xFF151A2E, 0xFFFFFFFF);
+  static Color get line => _p(0xFF262D48, 0xFFDDE4F3);
+  static Color get cyan => _p(0xFF29C5FF, 0xFF0A72E8);
+  static Color get text => _p(0xFFF5F7FA, 0xFF101733);
+  static Color get dim => _p(0xFF8C93AD, 0xFF626B87);
   static const Color teal = Color(0xFF0E9FB4);
   static const Color blue = Color(0xFF2E7BFF);
   static const Color red = Color(0xFFE23A4E);
@@ -690,10 +694,8 @@ class C {
   static const Color green = Color(0xFF22C55E);
   static const Color violet = Color(0xFF8B5CF6);
   static const Color lime = Color(0xFFA3E635);
-  static const Color text = Color(0xFFF5F7FA);
-  static const Color dim = Color(0xFF8B9099);
-  static const List<Color> wave = <Color>[teal, cyan];
-  static const List<Color> ocean = <Color>[blue, cyan];
+  static List<Color> get wave => <Color>[teal, cyan];
+  static List<Color> get ocean => <Color>[blue, cyan];
   static const List<Color> turbo = <Color>[green, lime];
   static const List<Color> hot = <Color>[red, amber];
   static const List<Color> grape = <Color>[violet, blue];
@@ -707,7 +709,7 @@ LinearGradient grad(List<Color> c) => LinearGradient(
   end: Alignment.bottomRight,
 );
 
-BoxDecoration dec({Color? color, double r = 14, Color? bc}) => BoxDecoration(
+BoxDecoration dec({Color? color, double r = 18, Color? bc}) => BoxDecoration(
   color: color ?? C.surface,
   borderRadius: BorderRadius.circular(r),
   border: Border.all(color: bc ?? C.line),
@@ -854,8 +856,18 @@ void openPlayer(Task t) {
   );
 }
 
+final ValueNotifier<int> themeMode = ValueNotifier<int>(0);
+const List<String> kThemeNames = <String>['تلقائي', 'نهاري', 'ليلي'];
+
+void rebuildAll(Element element) {
+  element.markNeedsBuild();
+  element.visitChildren(rebuildAll);
+}
+
 ThemeData buildTheme() {
-  final ThemeData b = ThemeData.dark(useMaterial3: true);
+  final ThemeData b = C.dark
+      ? ThemeData.dark(useMaterial3: true)
+      : ThemeData.light(useMaterial3: true);
   final SliderThemeData sl = SliderThemeData(
     trackHeight: 3,
     activeTrackColor: C.cyan,
@@ -882,7 +894,7 @@ ThemeData buildTheme() {
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: C.line),
+        side: BorderSide(color: C.line),
       ),
       contentTextStyle: GoogleFonts.cairo(
         color: C.text,
@@ -894,7 +906,7 @@ ThemeData buildTheme() {
       backgroundColor: C.card,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(color: C.cyan),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: C.cyan),
   );
 }
 
@@ -961,7 +973,7 @@ class DownloadStrip extends StatelessWidget {
                             ),
                             Text(
                               known ? '$percent%' : '…',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: C.cyan,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w900,
@@ -992,8 +1004,46 @@ class DownloadStrip extends StatelessWidget {
   }
 }
 
-class TarabApp extends StatelessWidget {
+class TarabApp extends StatefulWidget {
   const TarabApp({super.key});
+  @override
+  State<TarabApp> createState() => _TarabAppState();
+}
+
+class _TarabAppState extends State<TarabApp> with WidgetsBindingObserver {
+  bool _resolveDark() =>
+      themeMode.value == 2 ||
+      (themeMode.value == 0 &&
+          WidgetsBinding.instance.platformDispatcher.platformBrightness ==
+              Brightness.dark);
+
+  void _apply() {
+    final bool dark = _resolveDark();
+    if (dark == C.dark) return;
+    setState(() => C.dark = dark);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) (context as Element).visitChildren(rebuildAll);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    C.dark = _resolveDark();
+    themeMode.addListener(_apply);
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangePlatformBrightness() => _apply();
+
+  @override
+  void dispose() {
+    themeMode.removeListener(_apply);
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -1009,9 +1059,15 @@ class TarabApp extends StatelessWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       theme: buildTheme(),
+      themeAnimationDuration: Duration.zero,
       scrollBehavior: const AppScroll(),
       builder: (BuildContext context, Widget? child) =>
-          DownloadStrip(child: child!),
+          AnnotatedRegion<SystemUiOverlayStyle>(
+            value: C.dark
+                ? SystemUiOverlayStyle.light
+                : SystemUiOverlayStyle.dark,
+            child: DownloadStrip(child: child!),
+          ),
       home: const Splash(),
     );
   }
@@ -1019,113 +1075,21 @@ class TarabApp extends StatelessWidget {
 
 // ══════════════════ الشعار ══════════════════
 
-class WaveLogo extends StatefulWidget {
+class WaveLogo extends StatelessWidget {
   final double size;
   const WaveLogo({super.key, this.size = 92});
-  @override
-  State<WaveLogo> createState() => _WaveLogoState();
-}
-
-class _WaveLogoState extends State<WaveLogo>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1400),
-  )..repeat();
-
-  @override
-  void dispose() {
-    c.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: c,
-      builder: (_, __) {
-        return CustomPaint(
-          size: Size(widget.size * 2.6, widget.size),
-          painter: _LogoPainter(c.value, widget.size),
-        );
-      },
+    return Image.asset(
+      C.dark ? 'assets/logo_dark.png' : 'assets/logo_light.png',
+      width: size * 1.7,
+      height: size * 1.7,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (_, __, ___) =>
+          Icon(Icons.headphones_rounded, size: size, color: C.cyan),
     );
   }
-}
-
-class _LogoPainter extends CustomPainter {
-  final double t, s;
-  _LogoPainter(this.t, this.s);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final double width = size.width;
-    final double height = size.height;
-    final Rect badge = Rect.fromLTWH(
-      width * 0.08,
-      height * 0.12,
-      width * 0.84,
-      height * 0.76,
-    );
-    final RRect rounded = RRect.fromRectAndRadius(
-      badge,
-      Radius.circular(height * 0.2),
-    );
-    final Paint background = Paint()
-      ..shader = const LinearGradient(
-        colors: <Color>[Color(0xFF103B50), Color(0xFF151B3D)],
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-      ).createShader(badge);
-    canvas.drawRRect(rounded, background);
-
-    final Paint border = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = math.max(1.2, s * 0.035)
-      ..color = op(C.cyan, 0.55 + 0.2 * math.sin(t * math.pi * 2));
-    canvas.drawRRect(rounded, border);
-
-    final TextPainter logo = TextPainter(
-      text: TextSpan(
-        text: 'KM2',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: s * 0.49,
-          fontWeight: FontWeight.w900,
-          letterSpacing: s * 0.015,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      textAlign: TextAlign.center,
-    )..layout(maxWidth: badge.width);
-    logo.paint(
-      canvas,
-      Offset(
-        badge.center.dx - logo.width / 2,
-        badge.center.dy - logo.height / 2,
-      ),
-    );
-
-    final Paint note = Paint()
-      ..color = C.cyan
-      ..strokeWidth = math.max(1.2, s * 0.045)
-      ..strokeCap = StrokeCap.round;
-    final double noteX = badge.right - height * 0.17;
-    final double noteY = badge.top + height * 0.17;
-    canvas.drawLine(
-      Offset(noteX, noteY),
-      Offset(noteX, noteY + height * 0.12),
-      note,
-    );
-    canvas.drawCircle(
-      Offset(noteX - height * 0.035, noteY + height * 0.13),
-      height * 0.035,
-      note,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _LogoPainter old) => old.t != t || old.s != s;
 }
 
 class Splash extends StatefulWidget {
@@ -1134,33 +1098,128 @@ class Splash extends StatefulWidget {
   State<Splash> createState() => _SplashState();
 }
 
-class _SplashState extends State<Splash> {
-  double o = 0;
+class _SplashState extends State<Splash> with TickerProviderStateMixin {
+  late final AnimationController intro = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..forward();
+  late final AnimationController wave = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 900),
+  )..repeat();
+  Timer? next;
 
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(const Duration(milliseconds: 120), () {
-      if (mounted) setState(() => o = 1);
-    });
-    Future<void>.delayed(const Duration(milliseconds: 1600), () {
+    next = Timer(const Duration(milliseconds: 2200), () {
       if (!mounted) return;
-      Navigator.of(
-        context,
-      ).pushReplacement(MaterialPageRoute<void>(builder: (_) => const Root()));
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 500),
+          pageBuilder: (_, __, ___) => const Root(),
+          transitionsBuilder: (_, Animation<double> a, __, Widget child) =>
+              FadeTransition(opacity: a, child: child),
+        ),
+      );
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Center(
-        child: AnimatedOpacity(
-          opacity: o,
-          duration: const Duration(milliseconds: 700),
-          child: const WaveLogo(),
+  void dispose() {
+    next?.cancel();
+    intro.dispose();
+    wave.dispose();
+    super.dispose();
+  }
+
+  Widget glow(Color color, Alignment at) {
+    return Align(
+      alignment: at,
+      child: Container(
+        width: 320,
+        height: 320,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            colors: <Color>[op(color, C.dark ? .28 : .18), op(color, 0)],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget equalizer() {
+    const List<Color> colors = <Color>[
+      Color(0xFFD12BFF),
+      Color(0xFF8B5CF6),
+      Color(0xFF2E7BFF),
+      Color(0xFF29C5FF),
+    ];
+    return AnimatedBuilder(
+      animation: wave,
+      builder: (_, __) => SizedBox(
+        height: 34,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: <Widget>[
+            for (int i = 0; i < 11; i++)
+              Container(
+                width: 5,
+                height:
+                    8 + 24 * math.sin(wave.value * math.pi * 2 + i * .75).abs(),
+                margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                decoration: BoxDecoration(
+                  color: colors[i % colors.length],
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Animation<double> fade = CurvedAnimation(
+      parent: intro,
+      curve: const Interval(0, .6, curve: Curves.easeOut),
+    );
+    final Animation<double> pop = Tween<double>(
+      begin: .6,
+      end: 1,
+    ).animate(CurvedAnimation(parent: intro, curve: Curves.easeOutBack));
+    return Scaffold(
+      backgroundColor: C.dark ? Colors.black : Colors.white,
+      body: Stack(
+        children: <Widget>[
+          glow(const Color(0xFFD12BFF), const Alignment(-1.4, -.8)),
+          glow(const Color(0xFF1E8BFF), const Alignment(1.4, .8)),
+          Center(
+            child: FadeTransition(
+              opacity: fade,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  ScaleTransition(scale: pop, child: const WaveLogo(size: 160)),
+                  const SizedBox(height: 22),
+                  Text(
+                    'حمّل • استمع • شاهد',
+                    style: TextStyle(
+                      color: C.dim,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 26),
+                  equalizer(),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1641,6 +1700,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         wakeLock = (j['wakeLock'] ?? true) as bool;
         autoStart = (j['autoStart'] ?? true) as bool;
         laqtaQuota.value = (j['quota'] ?? '') as String;
+        themeMode.value = ((j['themeMode'] ?? 0) as int).clamp(0, 2);
         for (final dynamic e in (j['folders'] as List? ?? <dynamic>[])) {
           folders.add(e as String);
         }
@@ -1794,6 +1854,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
           'wakeLock': wakeLock,
           'autoStart': autoStart,
           'folders': folders,
+          'themeMode': themeMode.value,
           'quota': laqtaQuota.value,
           'lists': lists.map((Playlist p) => p.toJson()).toList(),
           'tasks': tasks.map((Task t) => t.toJson()).toList(),
@@ -3132,12 +3193,8 @@ Widget chip(String t, Color c) {
   );
 }
 
-Widget gBtn(
-  String l,
-  IconData i,
-  VoidCallback? onTap, {
-  List<Color> cs = C.ocean,
-}) {
+Widget gBtn(String l, IconData i, VoidCallback? onTap, {List<Color>? cs}) {
+  final List<Color> colors = cs ?? C.ocean;
   return GestureDetector(
     onTap: onTap,
     behavior: HitTestBehavior.opaque,
@@ -3145,10 +3202,10 @@ Widget gBtn(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(vertical: 13),
       decoration: BoxDecoration(
-        gradient: grad(cs),
+        gradient: grad(colors),
         borderRadius: BorderRadius.circular(14),
         boxShadow: <BoxShadow>[
-          BoxShadow(color: op(cs.first, .35), blurRadius: 14),
+          BoxShadow(color: op(colors.first, .35), blurRadius: 14),
         ],
       ),
       child: Row(
@@ -3218,7 +3275,7 @@ Widget empty(
     Text(
       s,
       textAlign: TextAlign.center,
-      style: const TextStyle(color: C.dim, fontSize: 13, height: 1.8),
+      style: TextStyle(color: C.dim, fontSize: 13, height: 1.8),
     ),
   ];
   if (act != null) {
@@ -3264,7 +3321,7 @@ Future<T?> sheet<T>(BuildContext c, WidgetBuilder b) {
         padding: EdgeInsets.only(bottom: MediaQuery.of(x).viewInsets.bottom),
         child: Container(
           constraints: BoxConstraints(maxHeight: maxH),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: C.card,
             borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
             border: Border.fromBorderSide(BorderSide(color: C.line)),
@@ -3295,7 +3352,8 @@ Future<T?> sheet<T>(BuildContext c, WidgetBuilder b) {
   );
 }
 
-Widget bar(double f, {List<Color> cs = C.ocean, double h = 6}) {
+Widget bar(double f, {List<Color>? cs, double h = 6}) {
+  final List<Color> colors = cs ?? C.ocean;
   final Widget inner = f < 0
       ? Container(color: op(C.cyan, .5))
       : TweenAnimationBuilder<double>(
@@ -3306,7 +3364,9 @@ Widget bar(double f, {List<Color> cs = C.ocean, double h = 6}) {
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: v.clamp(0.004, 1.0).toDouble(),
-                child: Container(decoration: BoxDecoration(gradient: grad(cs))),
+                child: Container(
+                  decoration: BoxDecoration(gradient: grad(colors)),
+                ),
               ),
             );
           },
@@ -3429,7 +3489,7 @@ class MiniBar extends StatelessWidget {
                   ),
                 ),
               ),
-              const IconButton(
+              IconButton(
                 onPressed: closeMini,
                 icon: Icon(Icons.close_rounded, color: C.dim),
               ),
@@ -3586,7 +3646,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
                       border: Border.all(color: C.line),
                       boxShadow: <BoxShadow>[
                         BoxShadow(
-                          color: op(Colors.black, .6),
+                          color: op(Colors.black, C.dark ? .6 : .1),
                           blurRadius: 20,
                           offset: const Offset(0, 6),
                         ),
@@ -3866,7 +3926,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
         params,
       );
       w.setJavaScriptMode(JavaScriptMode.unrestricted);
-      w.setBackgroundColor(Colors.black);
+      w.setBackgroundColor(C.bg);
       w.setUserAgent(Platform.isIOS ? uaIPhone : uaMobile);
       w.addJavaScriptChannel('Lq', onMessageReceived: onMsg);
       w.setNavigationDelegate(
@@ -4088,7 +4148,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
               knownTotal
                   ? '${fSize(downloadReceived)} من ${fSize(downloadTotal)}  •  المتبقي ${fEta(downloadSpeed, downloadTotal - downloadReceived)}'
                   : '${fSize(downloadReceived)}  •  ${fSpeed(downloadSpeed)}',
-              style: const TextStyle(color: C.dim, fontSize: 10),
+              style: TextStyle(color: C.dim, fontSize: 10),
             ),
           ],
         ),
@@ -4125,7 +4185,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
             title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: C.dim, fontSize: 11),
+            style: TextStyle(color: C.dim, fontSize: 11),
           ),
           if (youtube) item(Icons.hd_rounded, 'فيديو 1080p', '1080p'),
           item(Icons.videocam_rounded, 'فيديو 720p', '720p'),
@@ -4303,22 +4363,14 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                 IconButton(
                   onPressed: downloading ? null : downloadLink,
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(
-                    Icons.download_rounded,
-                    color: C.cyan,
-                    size: 21,
-                  ),
+                  icon: Icon(Icons.download_rounded, color: C.cyan, size: 21),
                 ),
                 IconButton(
                   onPressed: () async {
                     if (w != null && await w.canGoBack()) unawaited(w.goBack());
                   },
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(
-                    Icons.arrow_back_rounded,
-                    color: C.dim,
-                    size: 19,
-                  ),
+                  icon: Icon(Icons.arrow_back_rounded, color: C.dim, size: 19),
                 ),
               ],
             ),
@@ -4327,7 +4379,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
           IconButton(
             onPressed: () => w?.reload(),
             visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.refresh_rounded, color: C.dim, size: 20),
+            icon: Icon(Icons.refresh_rounded, color: C.dim, size: 20),
           ),
           Expanded(
             child: Container(
@@ -4340,7 +4392,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                   controller: urlC,
                   onSubmitted: load,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 11.5, color: C.text),
+                  style: TextStyle(fontSize: 11.5, color: C.text),
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     isDense: true,
@@ -4364,7 +4416,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                       unawaited(w.goForward());
                   },
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.arrow_forward_rounded,
                     color: C.dim,
                     size: 19,
@@ -4373,11 +4425,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                 IconButton(
                   onPressed: () => Navigator.of(context).maybePop(),
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: C.text,
-                    size: 21,
-                  ),
+                  icon: Icon(Icons.close_rounded, color: C.text, size: 21),
                 ),
               ],
             ),
@@ -4396,11 +4444,11 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
           decoration: BoxDecoration(
-            color: op(Colors.black, .88),
+            color: op(C.card, .95),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(color: C.line),
           ),
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               SizedBox(
@@ -4443,7 +4491,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
     if (probing) body.add(probingToast());
 
     return Scaffold(
-      backgroundColor: Colors.black,
+      backgroundColor: C.bg,
       body: SafeArea(
         child: Column(
           children: <Widget>[
@@ -4481,7 +4529,7 @@ class DownloadSheet extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              const Text(
+              Text(
                 'أدخل اسم الملف',
                 style: TextStyle(color: C.dim, fontSize: 12),
               ),
@@ -4496,15 +4544,11 @@ class DownloadSheet extends StatelessWidget {
                   isDense: true,
                   suffixIcon: IconButton(
                     onPressed: () => c.clear(),
-                    icon: const Icon(
-                      Icons.cancel_rounded,
-                      size: 17,
-                      color: C.dim,
-                    ),
+                    icon: Icon(Icons.cancel_rounded, size: 17, color: C.dim),
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: C.line),
+                    borderSide: BorderSide(color: C.line),
                   ),
                 ),
               ),
@@ -4528,7 +4572,7 @@ class DownloadSheet extends StatelessWidget {
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(x),
-              child: const Text('إلغاء', style: TextStyle(color: C.dim)),
+              child: Text('إلغاء', style: TextStyle(color: C.dim)),
             ),
             TextButton(
               onPressed: () => Navigator.pop(x, c.text.trim()),
@@ -4577,10 +4621,7 @@ class DownloadSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(
-                        sub,
-                        style: const TextStyle(color: C.dim, fontSize: 10.5),
-                      ),
+                      Text(sub, style: TextStyle(color: C.dim, fontSize: 10.5)),
                     ],
                   ),
                 ),
@@ -4617,7 +4658,7 @@ class DownloadSheet extends StatelessWidget {
       Text(
         cap.duration != null ? fDur(cap.duration) : 'المدة غير معروفة',
         textAlign: TextAlign.center,
-        style: const TextStyle(color: C.dim, fontSize: 11),
+        style: TextStyle(color: C.dim, fontSize: 11),
       ),
       const SizedBox(height: 14),
       const Text(
@@ -4804,12 +4845,12 @@ class _QualitiesSheetState extends State<QualitiesSheet> {
         decoration: dec(color: op(C.cyan, .12), r: 9, bc: op(C.cyan, .4)),
         alignment: Alignment.center,
         child: busy
-            ? const SizedBox(
+            ? SizedBox(
                 width: 13,
                 height: 13,
                 child: CircularProgressIndicator(strokeWidth: 2, color: C.cyan),
               )
-            : const Text(
+            : Text(
                 'فحص',
                 style: TextStyle(
                   color: C.cyan,
@@ -4826,10 +4867,7 @@ class _QualitiesSheetState extends State<QualitiesSheet> {
         style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
       ),
       const SizedBox(height: 2),
-      Text(
-        bits.join(' · '),
-        style: const TextStyle(color: C.dim, fontSize: 10),
-      ),
+      Text(bits.join(' · '), style: TextStyle(color: C.dim, fontSize: 10)),
     ];
     if (err != null) {
       colKids.add(const SizedBox(height: 3));
@@ -4896,7 +4934,7 @@ class _QualitiesSheetState extends State<QualitiesSheet> {
           padding: const EdgeInsets.all(10),
           margin: const EdgeInsets.only(bottom: 8),
           decoration: dec(color: op(C.amber, .1), r: 11, bc: op(C.amber, .4)),
-          child: const Row(
+          child: Row(
             children: <Widget>[
               Icon(Icons.warning_amber_rounded, color: C.amber, size: 18),
               SizedBox(width: 8),
@@ -5195,7 +5233,7 @@ class _SourcesPageState extends State<SourcesPage> {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         child: Row(
           children: <Widget>[
-            const Icon(Icons.chevron_left_rounded, color: C.cyan, size: 20),
+            Icon(Icons.chevron_left_rounded, color: C.cyan, size: 20),
             const Spacer(),
             Text(
               s.name,
@@ -5242,7 +5280,7 @@ class _SourcesPageState extends State<SourcesPage> {
     for (int i = 0; i < kSources.length; i++) {
       srcKids.add(sourceRow(kSources[i]));
       if (i != kSources.length - 1)
-        srcKids.add(const Divider(height: 1, color: C.line));
+        srcKids.add(Divider(height: 1, color: C.line));
     }
 
     return SafeArea(
@@ -5283,7 +5321,7 @@ class _SourcesPageState extends State<SourcesPage> {
                 ),
               ),
               const Spacer(),
-              const WaveLogo(size: 40),
+              const WaveLogo(size: 44),
               const Spacer(),
               GestureDetector(
                 onTap: () => sheet<void>(context, (_) => const HelpSheet()),
@@ -5330,7 +5368,7 @@ class _SourcesPageState extends State<SourcesPage> {
                   width: 42,
                   height: 42,
                   decoration: dec(color: C.card, r: 12),
-                  child: const Icon(
+                  child: Icon(
                     Icons.content_paste_go_rounded,
                     color: C.cyan,
                     size: 20,
@@ -5347,7 +5385,7 @@ class _SourcesPageState extends State<SourcesPage> {
                     onSubmitted: (_) => go(),
                     textInputAction: TextInputAction.search,
                     style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'الصق رابط فيديو أو أدخله مباشرة',
                       hintStyle: TextStyle(color: C.dim, fontSize: 12.5),
                       suffixIcon: Icon(
@@ -5432,11 +5470,7 @@ class HelpSheet extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   s,
-                  style: const TextStyle(
-                    color: C.dim,
-                    fontSize: 11.5,
-                    height: 1.7,
-                  ),
+                  style: TextStyle(color: C.dim, fontSize: 11.5, height: 1.7),
                 ),
               ],
             ),
@@ -5450,7 +5484,7 @@ class HelpSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final NavigatorState nav = Navigator.of(context);
     final List<Widget> kids = <Widget>[
-      const Row(
+      Row(
         children: <Widget>[
           Icon(Icons.help_outline_rounded, color: C.cyan, size: 22),
           SizedBox(width: 8),
@@ -5620,7 +5654,7 @@ class TaskCard extends StatelessWidget {
       actions.add(
         GestureDetector(
           onTap: () => store.resume(t),
-          child: const Icon(Icons.refresh_rounded, color: C.cyan, size: 20),
+          child: Icon(Icons.refresh_rounded, color: C.cyan, size: 20),
         ),
       );
     } else if (!busy) {
@@ -5663,7 +5697,7 @@ class TaskCard extends StatelessWidget {
           stats,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: C.dim, fontSize: 10.5),
+          style: TextStyle(color: C.dim, fontSize: 10.5),
         ),
       ),
     ];
@@ -5680,12 +5714,12 @@ class TaskCard extends StatelessWidget {
       );
       if (t.left > 0) {
         statRow.add(
-          const Text('  •  ', style: TextStyle(color: C.dim, fontSize: 10.5)),
+          Text('  •  ', style: TextStyle(color: C.dim, fontSize: 10.5)),
         );
         statRow.add(
           Text(
             fEta(t.speed, t.left),
-            style: const TextStyle(color: C.dim, fontSize: 10.5),
+            style: TextStyle(color: C.dim, fontSize: 10.5),
           ),
         );
       }
@@ -5809,11 +5843,11 @@ class _LibraryPageState extends State<LibraryPage> {
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.pop(x),
-              child: const Text('إلغاء', style: TextStyle(color: C.dim)),
+              child: Text('إلغاء', style: TextStyle(color: C.dim)),
             ),
             TextButton(
               onPressed: () => Navigator.pop(x, c.text.trim()),
-              child: const Text(
+              child: Text(
                 'حفظ',
                 style: TextStyle(color: C.cyan, fontWeight: FontWeight.w900),
               ),
@@ -5873,7 +5907,7 @@ class _LibraryPageState extends State<LibraryPage> {
           const SizedBox(height: 4),
           Text(
             '${fSize(t.vTotal)} • ${t.quality} • ${t.ext.toUpperCase()}',
-            style: const TextStyle(color: C.dim, fontSize: 11),
+            style: TextStyle(color: C.dim, fontSize: 11),
           ),
           const SizedBox(height: 12),
           act(Icons.play_arrow_rounded, C.green, 'تشغيل', () {
@@ -5985,7 +6019,7 @@ class _LibraryPageState extends State<LibraryPage> {
       }
       if (store.folders.isEmpty) {
         kids.add(
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(8),
             child: Text(
               'لا مجلدات — أنشئ واحدًا من «إنشاء مجلد».',
@@ -6068,7 +6102,7 @@ class _LibraryPageState extends State<LibraryPage> {
         padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
         child: Row(
           children: <Widget>[
-            const Icon(Icons.more_horiz_rounded, color: C.dim, size: 18),
+            Icon(Icons.more_horiz_rounded, color: C.dim, size: 18),
             const Spacer(),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -6082,7 +6116,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
                 Text(
                   '$count ملف',
-                  style: const TextStyle(color: C.dim, fontSize: 10.5),
+                  style: TextStyle(color: C.dim, fontSize: 10.5),
                 ),
               ],
             ),
@@ -6109,7 +6143,7 @@ class _LibraryPageState extends State<LibraryPage> {
           ];
           if (items.isEmpty)
             kids.add(
-              const Text(
+              Text(
                 'القائمة فارغة.',
                 style: TextStyle(color: C.dim, fontSize: 12),
               ),
@@ -6122,7 +6156,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   children: <Widget>[
                     GestureDetector(
                       onTap: () => store.removeFromList(p, t),
-                      child: const Icon(
+                      child: Icon(
                         Icons.remove_circle_outline_rounded,
                         color: C.dim,
                         size: 17,
@@ -6166,7 +6200,7 @@ class _LibraryPageState extends State<LibraryPage> {
         padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
         child: Row(
           children: <Widget>[
-            const Icon(Icons.more_horiz_rounded, color: C.dim, size: 18),
+            Icon(Icons.more_horiz_rounded, color: C.dim, size: 18),
             const Spacer(),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -6180,7 +6214,7 @@ class _LibraryPageState extends State<LibraryPage> {
                 ),
                 Text(
                   '${items.length} ملف',
-                  style: const TextStyle(color: C.dim, fontSize: 10.5),
+                  style: TextStyle(color: C.dim, fontSize: 10.5),
                 ),
               ],
             ),
@@ -6217,7 +6251,7 @@ class _LibraryPageState extends State<LibraryPage> {
           )
         : GestureDetector(
             onTap: () => fileMenu(t),
-            child: const Icon(Icons.more_horiz_rounded, color: C.dim, size: 18),
+            child: Icon(Icons.more_horiz_rounded, color: C.dim, size: 18),
           );
     final String meta = t.durSec > 0
         ? fDur(Duration(seconds: t.durSec))
@@ -6228,7 +6262,7 @@ class _LibraryPageState extends State<LibraryPage> {
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 4),
         decoration: BoxDecoration(
-          border: const Border(bottom: BorderSide(color: C.line)),
+          border: Border(bottom: BorderSide(color: C.line)),
           color: sel ? op(C.cyan, .08) : null,
         ),
         child: Row(
@@ -6252,7 +6286,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   const SizedBox(height: 3),
                   Text(
                     '${fDate(t.finished ?? t.created)}   $meta   ${fSize(t.vTotal)}',
-                    style: const TextStyle(color: C.dim, fontSize: 10),
+                    style: TextStyle(color: C.dim, fontSize: 10),
                   ),
                 ],
               ),
@@ -6371,7 +6405,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     if (folderView.isNotEmpty)
                       GestureDetector(
                         onTap: () => setState(() => folderView = ''),
-                        child: const Icon(
+                        child: Icon(
                           Icons.arrow_forward_rounded,
                           color: C.cyan,
                           size: 22,
@@ -6390,7 +6424,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   child: TextField(
                     onChanged: (String v) => setState(() => q = v),
                     style: const TextStyle(fontSize: 13),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'البحث',
                       hintStyle: TextStyle(color: C.dim, fontSize: 12.5),
                       suffixIcon: Icon(
@@ -6486,7 +6520,7 @@ class TrashSheet extends StatelessWidget {
     ];
     if (trash.isEmpty) {
       kids.add(
-        const Padding(
+        Padding(
           padding: EdgeInsets.all(10),
           child: Text(
             'لا ملفات محذوفة.',
@@ -6572,7 +6606,7 @@ class MorePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            Text(l, style: const TextStyle(color: C.dim, fontSize: 10.5)),
+            Text(l, style: TextStyle(color: C.dim, fontSize: 10.5)),
           ],
         ),
       ),
@@ -6618,12 +6652,12 @@ class MorePage extends StatelessWidget {
                         s,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(color: C.dim, fontSize: 10.5),
+                        style: TextStyle(color: C.dim, fontSize: 10.5),
                       ),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_left_rounded, color: C.dim, size: 19),
+                Icon(Icons.chevron_left_rounded, color: C.dim, size: 19),
               ],
             ),
           ),
@@ -6647,7 +6681,7 @@ class MorePage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 130),
             children: <Widget>[
-              const Center(child: WaveLogo(size: 62)),
+              const Center(child: WaveLogo(size: 90)),
               const SizedBox(height: 6),
               const Center(
                 child: Text(
@@ -6655,9 +6689,9 @@ class MorePage extends StatelessWidget {
                   style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
                 ),
               ),
-              const Center(
+              Center(
                 child: Text(
-                  'الإصدار 18.7',
+                  'الإصدار 19.0',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -6691,6 +6725,33 @@ class MorePage extends StatelessWidget {
                 ),
               ),
               row(
+                C.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                C.amber,
+                'المظهر',
+                kThemeNames[themeMode.value],
+                () {
+                  sheet<void>(context, (BuildContext x) {
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        for (int m = 0; m < kThemeNames.length; m++)
+                          ListTile(
+                            title: Text(kThemeNames[m]),
+                            trailing: themeMode.value == m
+                                ? Icon(Icons.check_rounded, color: C.cyan)
+                                : null,
+                            onTap: () {
+                              Navigator.pop(x);
+                              themeMode.value = m;
+                              store.save();
+                            },
+                          ),
+                      ],
+                    );
+                  });
+                },
+              ),
+              row(
                 Icons.delete_sweep_rounded,
                 C.red,
                 'مسح كل الملفات',
@@ -6708,14 +6769,14 @@ class MorePage extends StatelessWidget {
                             fontWeight: FontWeight.w900,
                           ),
                         ),
-                        content: const Text(
+                        content: Text(
                           'سيُحذف كل ملفات المكتبة نهائيًا من الجهاز.',
                           style: TextStyle(color: C.dim, fontSize: 13),
                         ),
                         actions: <Widget>[
                           TextButton(
                             onPressed: () => Navigator.pop(x, false),
-                            child: const Text(
+                            child: Text(
                               'إلغاء',
                               style: TextStyle(color: C.dim),
                             ),
@@ -7166,9 +7227,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          const CircularProgressIndicator(color: C.cyan),
+          CircularProgressIndicator(color: C.cyan),
           const SizedBox(height: 16),
-          const Text(
+          Text(
             'جارٍ فحص الملف وتصحيح الصيغة…',
             style: TextStyle(color: C.dim, fontSize: 12.5),
           ),
@@ -7231,7 +7292,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             textDirection: TextDirection.ltr,
             child: Text(
               diag,
-              style: const TextStyle(color: C.dim, fontSize: 10.5, height: 1.7),
+              style: TextStyle(color: C.dim, fontSize: 10.5, height: 1.7),
             ),
           ),
         ),
@@ -7260,7 +7321,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 unawaited(Clipboard.setData(ClipboardData(text: path)));
                 snack('نُسخ المسار', ic: Icons.copy_rounded, col: C.cyan);
               },
-              child: const Text(
+              child: Text(
                 'نسخ المسار',
                 style: TextStyle(color: C.dim, fontSize: 12.5),
               ),
@@ -7284,7 +7345,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     kids.add(
       TextButton(
         onPressed: () => nav.pop(),
-        child: const Text('رجوع', style: TextStyle(color: C.dim)),
+        child: Text('رجوع', style: TextStyle(color: C.dim)),
       ),
     );
     return SafeArea(
@@ -7561,7 +7622,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             const SizedBox(height: 6),
             Text(
               currentTask.quality,
-              style: const TextStyle(color: C.dim, fontSize: 11),
+              style: TextStyle(color: C.dim, fontSize: 11),
             ),
           ],
         ),
@@ -7587,7 +7648,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     } else if (failed) {
       body = failView();
     } else if (!ready || v == null) {
-      body = const Center(child: CircularProgressIndicator(color: C.cyan));
+      body = Center(child: CircularProgressIndicator(color: C.cyan));
     } else {
       final List<Widget> overlay = <Widget>[topBar(), const Spacer()];
       if (!audioOnly) overlay.add(centerControls());
@@ -7616,27 +7677,30 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
     }
 
-    return PopScope<void>(
-      canPop: !(Platform.isAndroid && playing),
-      onPopInvokedWithResult: (bool didPop, Object? result) {
-        if (!didPop && Platform.isAndroid && playing) {
-          unawaited(_exitPlayer());
-        }
-      },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onDoubleTapDown: (TapDownDetails d) =>
-              _doubleTapAt = d.globalPosition,
-          onDoubleTap: ready ? _onDoubleTap : null,
-          onTap: ready
-              ? () {
-                  setState(() => showUi = !showUi);
-                  if (showUi) schedule();
-                }
-              : null,
-          child: body,
+    return Theme(
+      data: ThemeData.dark(useMaterial3: true),
+      child: PopScope<void>(
+        canPop: !(Platform.isAndroid && playing),
+        onPopInvokedWithResult: (bool didPop, Object? result) {
+          if (!didPop && Platform.isAndroid && playing) {
+            unawaited(_exitPlayer());
+          }
+        },
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onDoubleTapDown: (TapDownDetails d) =>
+                _doubleTapAt = d.globalPosition,
+            onDoubleTap: ready ? _onDoubleTap : null,
+            onTap: ready
+                ? () {
+                    setState(() => showUi = !showUi);
+                    if (showUi) schedule();
+                  }
+                : null,
+            child: body,
+          ),
         ),
       ),
     );

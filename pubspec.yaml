@@ -3,9 +3,9 @@
 #   flutter clean && flutter pub get && flutter run
 # ══════════════════════════════════════════════════════════════════════
 name: download
-description: "طرب — تنزيل مُسرَّع مع دمج الصورة والصوت"
+description: "KM2 MUSIC — تنزيل وتشغيل الصوت والفيديو"
 publish_to: 'none'
-version: 17.0.2+19
+version: 19.0.0+20
 
 environment:
   sdk: ^3.14.0
@@ -36,3 +36,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/logo_light.png
+    - assets/logo_dark.png
