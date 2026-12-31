@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:app_links/app_links.dart';
 import 'package:dio/dio.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:background_downloader/background_downloader.dart' as bd;
@@ -3448,6 +3449,19 @@ class Root extends StatefulWidget {
 
 class _RootState extends State<Root> with WidgetsBindingObserver {
   String _lastLink = '';
+  StreamSubscription<Uri>? _linkSub;
+
+  // رابط وارد من زر المشاركة: km2music://add?url=...
+  void _onLink(Uri uri) {
+    final String link = uri.queryParameters['url']?.trim() ?? '';
+    if (uri.scheme != 'km2music' || !isLaqtaLink(link)) return;
+    _lastLink = link;
+    navKey.currentState?.push(
+      MaterialPageRoute<void>(
+        builder: (_) => BrowserHost(link, askDownload: true),
+      ),
+    );
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -3482,6 +3496,10 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
     super.initState();
     tabIdx.addListener(onTab);
     WidgetsBinding.instance.addObserver(this);
+    _linkSub = AppLinks().uriLinkStream.listen(
+      _onLink,
+      onError: (Object e) => store.log('link: $e'),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_checkClipboard());
     });
@@ -3503,6 +3521,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
   @override
   void dispose() {
     tabIdx.removeListener(onTab);
+    unawaited(_linkSub?.cancel() ?? Future<void>.value());
     WidgetsBinding.instance.removeObserver(this);
     store.removeListener(checkMini);
     super.dispose();
@@ -3765,7 +3784,8 @@ bool isLaqtaVideo(String u) =>
 
 class BrowserHost extends StatefulWidget {
   final String url;
-  const BrowserHost(this.url, {super.key});
+  final bool askDownload;
+  const BrowserHost(this.url, {super.key, this.askDownload = false});
   @override
   State<BrowserHost> createState() => _BrowserHostState();
 }
@@ -3827,6 +3847,11 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
     cur = widget.url;
     urlC.text = widget.url;
     if (!ok) return;
+    if (widget.askDownload) {
+      Future<void>.delayed(const Duration(seconds: 2), () {
+        if (mounted) unawaited(openLaqtaSheet(widget.url));
+      });
+    }
     WidgetsBinding.instance.addObserver(this);
     unawaited(_backgroundAudio());
     try {
@@ -6632,7 +6657,7 @@ class MorePage extends StatelessWidget {
               ),
               const Center(
                 child: Text(
-                  'الإصدار 18.6',
+                  'الإصدار 18.7',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
