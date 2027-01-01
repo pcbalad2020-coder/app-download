@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════════════════════════════════
-//  lib/main.dart — KM2 MUSIC v17
+//  lib/main.dart — KM2 MUSIC v19.7
 //  Ctrl+A → Delete → الصق هذا الملف كله → Ctrl+S
 //
 //  إصلاح المشاكل:
@@ -79,6 +79,27 @@ const String kInline = r"""
   HTMLVideoElement.prototype.webkitEnterFullScreen=function(){};
   new MutationObserver(all).observe(document,{childList:true,subtree:true});
   all();
+})();
+""";
+
+/// رابط فيديو تيك توك الظاهر على الشاشة (داخل صفحة التصفّح)
+const String kTikTokCurrent = r"""
+(function(){
+  var best=null, area=0;
+  document.querySelectorAll('video').forEach(function(v){
+    var r=v.getBoundingClientRect();
+    var a=Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(r.top,0))*
+          Math.max(0,Math.min(r.right,innerWidth)-Math.max(r.left,0));
+    if(a>area){area=a;best=v;}
+  });
+  for(var n=best;n&&n!==document.body;n=n.parentElement){
+    if(n.getBoundingClientRect().height>innerHeight*1.5) break;
+    var m=(n.id||'').match(/\d{15,}/);
+    if(m) return 'https://www.tiktok.com/@_/video/'+m[0];
+    var a=n.querySelector('a[href*="/video/"]');
+    if(a) return a.href;
+  }
+  return '';
 })();
 """;
 
@@ -1358,6 +1379,7 @@ class Task {
   DateTime created;
   DateTime? finished;
   double speed = 0;
+  double ratio = 0;
   CancelToken? token;
   bool stopReq = false, removed = false, merging = false, assembling = false;
   int lastTick = 0;
@@ -1412,13 +1434,15 @@ class Task {
     if (merging || assembling) return -1;
     if (hls) return segCount > 0 ? segIndex / segCount : -1;
     final int tt = total;
-    return tt > 0 ? got / tt : -1;
+    if (tt > 0) return got / tt;
+    return ratio > 0 ? ratio : -1;
   }
 
   int get pct {
     if (merging || assembling) return 99;
     final int tt = total;
-    return tt > 0 ? ((got / tt) * 100).clamp(0, 100).round() : 0;
+    if (tt > 0) return ((got / tt) * 100).clamp(0, 100).round();
+    return (ratio * 100).clamp(0, 100).round();
   }
 
   int get left => total > 0 ? total - got : 0;
@@ -1839,6 +1863,20 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// يحفظ الصورة المصغّرة لأن روابطها تنتهي صلاحيتها
+  Future<void> cacheThumb(Task t) async {
+    final String url = t.thumb ?? '';
+    if (!url.startsWith('http')) return;
+    try {
+      await dio.download(url, '$dir/thumbs/${t.id}.jpg');
+      t.thumb = 'local:${t.id}.jpg';
+      save();
+      notifyListeners();
+    } catch (e) {
+      log('thumb: $e');
+    }
+  }
+
   void save() {
     _saveT?.cancel();
     _saveT = Timer(const Duration(milliseconds: 600), () async {
@@ -1887,60 +1925,6 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     save();
     pump();
     notifyListeners();
-  }
-
-  void preset(String p) {
-    if (p == 'turbo') {
-      tune(
-        conn: 8,
-        chunk: 2048,
-        hls: 10,
-        limit: 0,
-        retry: 6,
-        conc: 3,
-        pMerge: true,
-      );
-      snack('وضع توربو — أقصى سرعة', ic: Icons.bolt_rounded, col: C.lime);
-    } else if (p == 'balanced') {
-      tune(
-        conn: 5,
-        chunk: 1024,
-        hls: 6,
-        limit: 0,
-        retry: 5,
-        conc: 2,
-        pMerge: true,
-      );
-      snack('وضع متوازن', ic: Icons.tune_rounded, col: C.cyan);
-    } else if (p == 'saver') {
-      tune(
-        conn: 2,
-        chunk: 512,
-        hls: 3,
-        limit: 1024,
-        retry: 4,
-        conc: 1,
-        pMerge: false,
-      );
-      snack(
-        'توفير البيانات — 1MB/s',
-        ic: Icons.data_saver_on_rounded,
-        col: C.amber,
-      );
-    } else {
-      tune(
-        conn: 6,
-        chunk: 1024,
-        hls: 6,
-        limit: 0,
-        retry: 5,
-        conc: 2,
-        pMerge: true,
-        wake: true,
-        auto: true,
-      );
-      snack('أُعيد ضبط المحرك', ic: Icons.restart_alt_rounded, col: C.violet);
-    }
   }
 
   void addFolder(String name) {
@@ -2355,6 +2339,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     tasks.insert(0, t);
+    unawaited(cacheThumb(t));
     save();
     if (autoStart) {
       pump();
@@ -2674,6 +2659,18 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
     activeTransfers.add(transfer);
 
     int total = isAudio ? t.aTotal : t.vTotal;
+    if (total <= 0) {
+      try {
+        total = (await probe(url, t.referer)).bytes;
+        if (isAudio) {
+          t.aTotal = total;
+        } else {
+          t.vTotal = total;
+        }
+      } catch (e) {
+        log('size: $e');
+      }
+    }
     if (conns.isEmpty) {
       conns.add(Conn(0, 0, total > 0 ? total - 1 : -1, 0));
     } else {
@@ -2703,6 +2700,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
               t.vTotal = total;
             }
             conns.first.end = total - 1;
+          }
+          if (update.progress >= 0 && update.progress <= 1) {
+            t.ratio = update.progress;
           }
           if (total > 0 && update.progress >= 0) {
             conns.first.done = (total * update.progress).round().clamp(
@@ -3312,6 +3312,7 @@ Future<T?> sheet<T>(BuildContext c, WidgetBuilder b) {
   return showModalBottomSheet<T>(
     context: c,
     isScrollControlled: true,
+    useRootNavigator: true,
     useSafeArea: true,
     backgroundColor: Colors.transparent,
     barrierColor: const Color(0xB3000000),
@@ -3355,7 +3356,11 @@ Future<T?> sheet<T>(BuildContext c, WidgetBuilder b) {
 Widget bar(double f, {List<Color>? cs, double h = 6}) {
   final List<Color> colors = cs ?? C.ocean;
   final Widget inner = f < 0
-      ? Container(color: op(C.cyan, .5))
+      ? LinearProgressIndicator(
+          minHeight: h,
+          color: C.cyan,
+          backgroundColor: Colors.transparent,
+        )
       : TweenAnimationBuilder<double>(
           tween: Tween<double>(begin: 0, end: f.clamp(0.0, 1.0).toDouble()),
           duration: const Duration(milliseconds: 350),
@@ -3379,6 +3384,20 @@ Widget bar(double f, {List<Color>? cs, double h = 6}) {
 
 Widget thumbOf(Task t, {double w = 46, double h = 46, double r = 23}) {
   final String? th = t.thumb;
+  if (th != null && th.startsWith('local:')) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(r),
+      child: Image.file(
+        File('${store.dir}/thumbs/${th.substring(6)}'),
+        width: w,
+        height: h,
+        fit: BoxFit.cover,
+        cacheWidth: 200,
+        errorBuilder: (_, _, _) =>
+            SizedBox(width: w, height: h, child: thumbFall(t)),
+      ),
+    );
+  }
   final Widget inner = (th != null && th.isNotEmpty)
       ? Image.network(
           th,
@@ -3501,6 +3520,16 @@ class MiniBar extends StatelessWidget {
   }
 }
 
+/// متصفح تبويب المصادر، فيبقى الشريط السفلي ظاهرًا
+final GlobalKey<NavigatorState> sourcesNav = GlobalKey<NavigatorState>();
+
+void openBrowser(String url, {bool ask = false}) {
+  tabIdx.value = 0;
+  sourcesNav.currentState?.push(
+    MaterialPageRoute<void>(builder: (_) => BrowserHost(url, askDownload: ask)),
+  );
+}
+
 class Root extends StatefulWidget {
   const Root({super.key});
   @override
@@ -3516,11 +3545,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
     final String link = uri.queryParameters['url']?.trim() ?? '';
     if (uri.scheme != 'km2music' || !isLaqtaLink(link)) return;
     _lastLink = link;
-    navKey.currentState?.push(
-      MaterialPageRoute<void>(
-        builder: (_) => BrowserHost(link, askDownload: true),
-      ),
-    );
+    openBrowser(link, ask: true);
   }
 
   @override
@@ -3540,9 +3565,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
         ic: Icons.content_paste_go_rounded,
         col: C.cyan,
         act: 'فتح',
-        onAct: () => navKey.currentState?.push(
-          MaterialPageRoute<void>(builder: (_) => BrowserHost(link)),
-        ),
+        onAct: () => openBrowser(link),
       );
     } catch (e) {
       store.log('clipboard: $e');
@@ -3589,6 +3612,10 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
 
   Future<void> onPop(bool did, Object? r) async {
     if (did) return;
+    if (i == 0 && (sourcesNav.currentState?.canPop() ?? false)) {
+      sourcesNav.currentState!.pop();
+      return;
+    }
     if (i != 0) {
       setState(() => i = 0);
       tabIdx.value = 0;
@@ -3600,10 +3627,16 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     const List<IconData> icons = <IconData>[
-      Icons.public_rounded,
-      Icons.bolt_rounded,
-      Icons.folder_rounded,
-      Icons.more_horiz_rounded,
+      Icons.explore_outlined,
+      Icons.download_outlined,
+      Icons.library_music_outlined,
+      Icons.grid_view_outlined,
+    ];
+    const List<IconData> filled = <IconData>[
+      Icons.explore_rounded,
+      Icons.download_rounded,
+      Icons.library_music_rounded,
+      Icons.grid_view_rounded,
     ];
     const List<String> labels = <String>[
       'المصادر',
@@ -3619,7 +3652,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
         body: IndexedStack(
           index: i,
           children: const <Widget>[
-            SourcesPage(),
+            SourcesTab(),
             DownloadsPage(),
             LibraryPage(),
             MorePage(),
@@ -3657,7 +3690,20 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
                         final bool on = k == i;
                         final int b = k == 1 ? store.badge : 0;
                         final List<Widget> stackKids = <Widget>[
-                          Icon(icons[k], size: 21, color: on ? C.cyan : C.dim),
+                          AnimatedScale(
+                            scale: on ? 1.18 : 1,
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutBack,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              child: Icon(
+                                on ? filled[k] : icons[k],
+                                key: ValueKey<bool>(on),
+                                size: 23,
+                                color: on ? C.cyan : C.dim,
+                              ),
+                            ),
+                          ),
                         ];
                         if (b > 0) {
                           stackKids.add(
@@ -3689,6 +3735,11 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
                           child: GestureDetector(
                             behavior: HitTestBehavior.opaque,
                             onTap: () {
+                              if (k == 0 && i == 0) {
+                                sourcesNav.currentState?.popUntil(
+                                  (Route<dynamic> r) => r.isFirst,
+                                );
+                              }
                               setState(() => i = k);
                               tabIdx.value = k;
                             },
@@ -3832,15 +3883,6 @@ bool isTikTokAppLink(String url) {
           (uri.host.toLowerCase().contains('aweme') ||
               url.toLowerCase().contains('tiktok')));
 }
-
-bool isLaqtaVideo(String u) =>
-    u.contains('watch?v=') ||
-    u.contains('/shorts/') ||
-    u.contains('youtu.be/') ||
-    u.contains('/video/') ||
-    u.contains('vm.tiktok.com/') ||
-    u.contains('instagram.com/p/') ||
-    u.contains('instagram.com/reel');
 
 class BrowserHost extends StatefulWidget {
   final String url;
@@ -4238,7 +4280,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
       );
       await store.start(
         opt,
-        Capture(title, '', '', null, <StreamOpt>[opt]),
+        Capture(title, '', laqtaThumb, null, <StreamOpt>[opt]),
         fileName,
       );
       if (play) _playWhenDone(store.tasks.first);
@@ -4269,8 +4311,46 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
     store.addListener(check);
   }
 
+  /// من الصفحة أولًا، ثم من الرابط المنسوخ
+  Future<String> _tiktokVideo() async {
+    try {
+      final Object? result = await c?.runJavaScriptReturningResult(
+        kTikTokCurrent,
+      );
+      final String found = '${result ?? ''}'.replaceAll('"', '').trim();
+      if (found.startsWith('http')) return found;
+      final ClipboardData? data = await Clipboard.getData('text/plain');
+      final String copied =
+          RegExp(r'https?://\S*tiktok\.com/\S+')
+              .firstMatch(data?.text ?? '')
+              ?.group(0) ??
+          '';
+      return copied;
+    } catch (e) {
+      store.log('tiktok: $e');
+      return '';
+    }
+  }
+
   Future<void> downloadLink() async {
-    final String link = urlC.text.trim();
+    String link = urlC.text.trim();
+    final bool tiktokFeed =
+        link.contains('tiktok.com') &&
+        !link.contains('/video/') &&
+        !link.contains('vm.tiktok.com') &&
+        !link.contains('vt.tiktok.com');
+    if (tiktokFeed) {
+      link = await _tiktokVideo();
+      if (!mounted) return;
+      if (link.isEmpty) {
+        snack(
+          'اضغط «مشاركة» تحت الفيديو لنسخ رابطه، ثم اضغط التحميل',
+          ic: Icons.link_rounded,
+          col: C.amber,
+        );
+        return;
+      }
+    }
     if (isLaqtaLink(link)) {
       await openLaqtaSheet(link);
     } else {
@@ -4363,14 +4443,22 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                 IconButton(
                   onPressed: downloading ? null : downloadLink,
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.download_rounded, color: C.cyan, size: 21),
+                  icon: Icon(
+                    Icons.file_download_outlined,
+                    color: C.cyan,
+                    size: 21,
+                  ),
                 ),
                 IconButton(
                   onPressed: () async {
                     if (w != null && await w.canGoBack()) unawaited(w.goBack());
                   },
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.arrow_back_rounded, color: C.dim, size: 19),
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    color: C.dim,
+                    size: 19,
+                  ),
                 ),
               ],
             ),
@@ -4417,7 +4505,7 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                   },
                   visualDensity: VisualDensity.compact,
                   icon: Icon(
-                    Icons.arrow_forward_rounded,
+                    Icons.arrow_forward_ios_rounded,
                     color: C.dim,
                     size: 19,
                   ),
@@ -4979,6 +5067,19 @@ class _QualitiesSheetState extends State<QualitiesSheet> {
 }
 
 // ══════════════════ المصادر ══════════════════
+
+class SourcesTab extends StatelessWidget {
+  const SourcesTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Navigator(
+      key: sourcesNav,
+      onGenerateRoute: (_) =>
+          MaterialPageRoute<void>(builder: (_) => const SourcesPage()),
+    );
+  }
+}
 
 class SourcesPage extends StatefulWidget {
   const SourcesPage({super.key});
@@ -5686,7 +5787,9 @@ class TaskCard extends StatelessWidget {
     } else {
       final String size =
           '${fSize(t.got)}${t.total > 0 ? ' / ${fSize(t.total)}' : ''}';
-      stats = t.hls
+      stats = !t.hls && t.total <= 0 && t.ratio <= 0
+          ? 'جارٍ التحميل… الحجم غير معروف'
+          : t.hls
           ? '${t.pct}% • $size • ${t.segIndex}/${t.segCount}'
           : '${t.pct}% • $size';
     }
@@ -6691,7 +6794,7 @@ class MorePage extends StatelessWidget {
               ),
               Center(
                 child: Text(
-                  'الإصدار 19.0',
+                  'الإصدار 19.7',
                   style: TextStyle(color: C.dim, fontSize: 11),
                 ),
               ),
@@ -7106,9 +7209,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return _playbackSync;
   }
 
-  List<Task> get _playableVideos => store.files
-      .where((Task task) => !task.audio && task.folder != '__trash')
-      .toList();
+  // الأغاني والفيديوهات في قائمة تشغيل واحدة
+  List<Task> get _playableVideos => store.files;
 
   Future<void> _changeTrack(int direction) async {
     if (_changingTrack) return;
@@ -7170,6 +7272,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   void schedule() {
     hide?.cancel();
+    if (currentTask.audio) return;
     hide = Timer(const Duration(seconds: 3), () {
       if (mounted && (c?.value.isPlaying ?? false))
         setState(() => showUi = false);
@@ -7501,19 +7604,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       ),
       const Spacer(),
     ];
-    if (audioOnly) {
-      rowKids.add(
-        cBtn(
-          (c?.value.isPlaying ?? false)
-              ? Icons.pause_rounded
-              : Icons.play_arrow_rounded,
-          C.wave,
-          40,
-          toggle,
-        ),
-      );
-      rowKids.add(const Spacer());
-    }
     rowKids.add(
       PopupMenuButton<double>(
         initialValue: speed,
@@ -7600,7 +7690,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           colors: <Color>[Color(0xFF062A33), Colors.black],
         ),
       ),
-      child: Center(
+      child: Align(
+        alignment: const Alignment(0, -.4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -7651,7 +7742,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       body = Center(child: CircularProgressIndicator(color: C.cyan));
     } else {
       final List<Widget> overlay = <Widget>[topBar(), const Spacer()];
-      if (!audioOnly) overlay.add(centerControls());
+      // في الأغاني ننزل الأزرار حتى لا تغطي الشعار
+      if (audioOnly) overlay.add(const Spacer(flex: 4));
+      overlay.add(centerControls());
       overlay.add(const Spacer());
       overlay.add(bottomBar(pos, dur, posMs, maxMs, audioOnly));
 
@@ -7693,6 +7786,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             onDoubleTapDown: (TapDownDetails d) =>
                 _doubleTapAt = d.globalPosition,
             onDoubleTap: ready ? _onDoubleTap : null,
+            onHorizontalDragEnd: ready
+                ? (DragEndDetails d) {
+                    final double speed = d.primaryVelocity ?? 0;
+                    if (speed.abs() > 300) {
+                      unawaited(_changeTrack(speed < 0 ? 1 : -1));
+                    }
+                  }
+                : null,
             onTap: ready
                 ? () {
                     setState(() => showUi = !showUi);

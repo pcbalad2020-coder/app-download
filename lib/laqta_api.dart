@@ -1,8 +1,8 @@
-// laqta_api.dart — الإصدار 1.2.0 : جلب رابط الملف فقط (بدون تنزيل)
+// laqta_api.dart — الإصدار 1.3.0 : جلب رابط الملف فقط (بدون تنزيل)
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
-const String _key = '3a77fa06d0msh7ff316946a8d280p188ff7jsnc764fa345462';
+const String _key = String.fromEnvironment('RAPID_KEY');
 const String _host = 'instagram-tiktok-youtube-downloader.p.rapidapi.com';
 
 /// المتبقي من حصة RapidAPI، كما ترسله الخدمة
@@ -21,6 +21,9 @@ void _readQuota(Headers? headers) {
   }
 }
 
+/// صورة آخر فيديو جُلب رابطه
+String laqtaThumb = '';
+
 /// quality: 1080p / 720p / 360p أو audio
 Future<String> laqtaResolve(String url, String quality) async {
   final Dio dio = Dio(
@@ -31,6 +34,12 @@ Future<String> laqtaResolve(String url, String quality) async {
   );
   final String host = Uri.parse(url).host;
   final bool audio = quality == 'audio';
+  final RegExpMatch? video = RegExp(
+    r'(?:v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]{11})',
+  ).firstMatch(url);
+  laqtaThumb = video == null
+      ? ''
+      : 'https://i.ytimg.com/vi/${video.group(1)}/hqdefault.jpg';
   try {
     if (host.contains('tiktok.com')) {
       final Response<dynamic> r = await dio.get<dynamic>(
@@ -38,6 +47,8 @@ Future<String> laqtaResolve(String url, String quality) async {
         queryParameters: <String, String>{'url': url, 'hd': '1'},
       );
       final dynamic d = r.data['data'];
+      if (d == null) throw 'هذا ليس رابط فيديو، انسخ رابط الفيديو ثم حمّله';
+      laqtaThumb = '${d['cover'] ?? ''}';
       final String? link =
           (audio
                   ? d['music']
@@ -48,6 +59,7 @@ Future<String> laqtaResolve(String url, String quality) async {
       if (link == null) throw 'تعذّر جلب الفيديو، قد يكون خاصاً أو محذوفاً';
       return Uri.parse('https://www.tikwm.com').resolve(link).toString();
     }
+    if (_key.isEmpty) throw 'مفتاح RapidAPI غير مضبوط في البناء';
     final Options opts = Options(
       headers: <String, String>{
         'x-rapidapi-key': _key,
@@ -68,6 +80,7 @@ Future<String> laqtaResolve(String url, String quality) async {
           );
     _readQuota(r.headers);
     final dynamic j = r.data;
+    if (laqtaThumb.isEmpty) laqtaThumb = '${j['thumbnail_url'] ?? ''}';
     String? link = j['download_url'] as String?;
     for (final dynamic item in (j['items'] as List<dynamic>? ?? <dynamic>[])) {
       link ??= item['download_url'] as String?;

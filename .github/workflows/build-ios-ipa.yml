@@ -30,7 +30,7 @@ jobs:
         run: ruby ios/add_share_extension.rb
 
       - name: Build unsigned iOS app
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define=RAPID_KEY=${{ secrets.RAPID_KEY }}
 
       - name: Package unsigned IPA
         run: |

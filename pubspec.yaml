@@ -1,11 +1,7 @@
-# ══════════════════════════════════════════════════════════════════════
-# pubspec.yaml — استبدله بالكامل ثم:
-#   flutter clean && flutter pub get && flutter run
-# ══════════════════════════════════════════════════════════════════════
 name: download
 description: "KM2 MUSIC — تنزيل وتشغيل الصوت والفيديو"
 publish_to: 'none'
-version: 19.0.0+20
+version: 19.7.0+21
 
 environment:
   sdk: ^3.14.0
