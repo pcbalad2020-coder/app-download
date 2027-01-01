@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════════════════════════════════
-//  lib/main.dart — KM2 MUSIC v19.7
+//  lib/main.dart — KM2 MUSIC v19.8
 //  Ctrl+A → Delete → الصق هذا الملف كله → Ctrl+S
 //
 //  إصلاح المشاكل:
@@ -6693,13 +6693,29 @@ class TrashSheet extends StatelessWidget {
 class MorePage extends StatelessWidget {
   const MorePage({super.key});
 
-  Widget stat(String l, String v, Color c) {
+  Widget title(String t) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 18, 6, 8),
+      child: Text(
+        t,
+        style: TextStyle(
+          color: C.dim,
+          fontSize: 12,
+          fontWeight: FontWeight.w900,
+        ),
+      ),
+    );
+  }
+
+  Widget stat(IconData i, String l, String v, Color c) {
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: dec(color: C.card, r: 14, bc: op(c, .35)),
         child: Column(
           children: <Widget>[
+            Icon(i, color: c, size: 20),
+            const SizedBox(height: 4),
             Text(
               v,
               style: TextStyle(
@@ -6769,6 +6785,28 @@ class MorePage extends StatelessWidget {
     );
   }
 
+  void _pickTheme(BuildContext context) {
+    sheet<void>(context, (BuildContext x) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (int m = 0; m < kThemeNames.length; m++)
+            ListTile(
+              title: Text(kThemeNames[m]),
+              trailing: themeMode.value == m
+                  ? Icon(Icons.check_rounded, color: C.cyan)
+                  : null,
+              onTap: () {
+                Navigator.pop(x);
+                themeMode.value = m;
+                store.save();
+              },
+            ),
+        ],
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -6784,30 +6822,60 @@ class MorePage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 130),
             children: <Widget>[
-              const Center(child: WaveLogo(size: 90)),
-              const SizedBox(height: 6),
-              const Center(
-                child: Text(
-                  'KM2 MUSIC',
-                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900),
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topRight,
+                    end: Alignment.bottomLeft,
+                    colors: <Color>[
+                      op(const Color(0xFFD12BFF), .18),
+                      op(const Color(0xFF1E8BFF), .18),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: C.line),
+                ),
+                child: Column(
+                  children: <Widget>[
+                    const WaveLogo(size: 62),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'KM2 MUSIC',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    chip('الإصدار 19.8', C.cyan),
+                  ],
                 ),
               ),
-              Center(
-                child: Text(
-                  'الإصدار 19.7',
-                  style: TextStyle(color: C.dim, fontSize: 11),
-                ),
-              ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Row(
                 children: <Widget>[
-                  stat('الملفات', '$n', C.cyan),
+                  stat(Icons.folder_rounded, 'الملفات', '$n', C.cyan),
                   const SizedBox(width: 10),
-                  stat('الحجم', fSize(size), C.green),
+                  stat(Icons.sd_storage_rounded, 'الحجم', fSize(size), C.green),
                   const SizedBox(width: 10),
-                  stat('القوائم', '${store.lists.length}', C.violet),
+                  stat(
+                    Icons.queue_music_rounded,
+                    'القوائم',
+                    '${store.lists.length}',
+                    C.violet,
+                  ),
                 ],
               ),
+              title('الإعدادات'),
+              row(
+                C.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                C.amber,
+                'المظهر',
+                kThemeNames[themeMode.value],
+                () => _pickTheme(context),
+              ),
+              title('المعلومات'),
               row(
                 Icons.help_outline_rounded,
                 C.cyan,
@@ -6827,33 +6895,7 @@ class MorePage extends StatelessWidget {
                   () {},
                 ),
               ),
-              row(
-                C.dark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-                C.amber,
-                'المظهر',
-                kThemeNames[themeMode.value],
-                () {
-                  sheet<void>(context, (BuildContext x) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        for (int m = 0; m < kThemeNames.length; m++)
-                          ListTile(
-                            title: Text(kThemeNames[m]),
-                            trailing: themeMode.value == m
-                                ? Icon(Icons.check_rounded, color: C.cyan)
-                                : null,
-                            onTap: () {
-                              Navigator.pop(x);
-                              themeMode.value = m;
-                              store.save();
-                            },
-                          ),
-                      ],
-                    );
-                  });
-                },
-              ),
+              title('البيانات'),
               row(
                 Icons.delete_sweep_rounded,
                 C.red,
@@ -6907,6 +6949,25 @@ class MorePage extends StatelessWidget {
                     );
                   }
                 },
+              ),
+              const SizedBox(height: 28),
+              Center(
+                child: Text.rich(
+                  TextSpan(
+                    text: 'طُوّر بواسطة ',
+                    style: TextStyle(color: C.dim, fontSize: 12),
+                    children: <InlineSpan>[
+                      TextSpan(
+                        text: 'KASEM',
+                        style: TextStyle(
+                          color: C.cyan,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ],
           );

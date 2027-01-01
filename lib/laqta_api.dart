@@ -1,4 +1,4 @@
-// laqta_api.dart — الإصدار 1.3.0 : جلب رابط الملف فقط (بدون تنزيل)
+// laqta_api.dart — الإصدار 1.4.0 : جلب رابط الملف فقط (بدون تنزيل)
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -23,6 +23,8 @@ void _readQuota(Headers? headers) {
 
 /// صورة آخر فيديو جُلب رابطه
 String laqtaThumb = '';
+
+String _short(String s) => s.length > 90 ? '${s.substring(0, 90)}…' : s;
 
 /// quality: 1080p / 720p / 360p أو audio
 Future<String> laqtaResolve(String url, String quality) async {
@@ -67,10 +69,15 @@ Future<String> laqtaResolve(String url, String quality) async {
       },
     );
     final bool youtube = host.contains('youtu');
+    if (youtube && video == null) throw 'افتح الفيديو أولاً ثم اضغط التحميل';
     final Response<dynamic> r = youtube
         ? await dio.post<dynamic>(
             'https://$_host/youtube/download',
-            data: <String, String>{'url': url, 'format': quality},
+            data: <String, String>{
+              // الخدمة تتلقى الرابط بصيغته القياسية
+              'url': 'https://www.youtube.com/watch?v=${video?.group(1)}',
+              'format': quality,
+            },
             options: opts,
           )
         : await dio.get<dynamic>(
@@ -85,14 +92,23 @@ Future<String> laqtaResolve(String url, String quality) async {
     for (final dynamic item in (j['items'] as List<dynamic>? ?? <dynamic>[])) {
       link ??= item['download_url'] as String?;
     }
-    if (link == null) throw 'تعذّر جلب الفيديو، قد يكون خاصاً أو محذوفاً';
+    if (link == null) {
+      final dynamic why = j is Map ? (j['message'] ?? j['error'] ?? j) : j;
+      throw 'لا يوجد رابط في الرد: ${_short('$why')}';
+    }
     return link;
   } on DioException catch (e) {
     if (e.requestOptions.uri.host == _host) _readQuota(e.response?.headers);
     final int code = e.response?.statusCode ?? 0;
     if (code == 429) throw 'انتهت الحصة المجانية أو الطلبات كثيرة';
     if (code == 401 || code == 403) throw 'مفتاح RapidAPI أو الاشتراك غير صالح';
-    if (code >= 400) throw 'تعذّر جلب الفيديو، قد يكون خاصاً أو محذوفاً';
+    if (code >= 400) {
+      final dynamic body = e.response?.data;
+      final String why = body is Map
+          ? '${body['message'] ?? body['error'] ?? body['detail'] ?? ''}'
+          : '';
+      throw 'خطأ $code من الخدمة: ${_short(why)}';
+    }
     throw 'تعذّر الاتصال، تأكد من الإنترنت';
   } finally {
     dio.close();
