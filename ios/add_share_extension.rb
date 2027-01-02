@@ -3,6 +3,17 @@ require 'xcodeproj'
 require 'fileutils'
 
 Dir.chdir(__dir__)
+
+# تسجيل الرابط km2music:// في Info.plist للتطبيق
+info_path = File.expand_path('Runner/Info.plist')
+info = Xcodeproj::Plist.read_from_path(info_path)
+types = (info['CFBundleURLTypes'] ||= [])
+unless types.any? { |t| Array(t['CFBundleURLSchemes']).include?('km2music') }
+  types << { 'CFBundleURLSchemes' => ['km2music'] }
+end
+info['FlutterDeepLinkingEnabled'] = false
+Xcodeproj::Plist.write_to_path(info, info_path)
+puts 'URL scheme km2music registered'
 project = Xcodeproj::Project.open('Runner.xcodeproj')
 if project.targets.any? { |t| t.name == 'Share' }
   puts 'Share extension already exists'
@@ -47,7 +58,8 @@ File.write('Share/ShareViewController.swift', <<~'SWIFT')
         let selector = NSSelectorFromString("openURL:options:completionHandler:")
         var responder: UIResponder? = self.next
         while let current = responder {
-          if current.responds(to: selector), let imp = current.method(for: selector) {
+          if let appClass = NSClassFromString("UIApplication"), current.isKind(of: appClass),
+             current.responds(to: selector), let imp = current.method(for: selector) {
             typealias Open = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
             unsafeBitCast(imp, to: Open.self)(current, selector, url as NSURL, NSDictionary(), nil)
             break
@@ -55,7 +67,7 @@ File.write('Share/ShareViewController.swift', <<~'SWIFT')
           responder = current.next
         }
       }
-      done()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.done() }
     }
 
     private func done() {

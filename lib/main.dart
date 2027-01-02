@@ -1,5 +1,5 @@
 // ══════════════════════════════════════════════════════════════════════
-//  lib/main.dart — KM2 MUSIC v19.8
+//  lib/main.dart — KM2 MUSIC v19.8.1
 //  Ctrl+A → Delete → الصق هذا الملف كله → Ctrl+S
 //
 //  إصلاح المشاكل:
@@ -961,9 +961,7 @@ class DownloadStrip extends StatelessWidget {
       listenable: store,
       child: child,
       builder: (BuildContext context, Widget? page) {
-        final List<Task> run = store.active
-            .where((Task t) => t.running)
-            .toList();
+        final List<Task> run = store.active.where((Task t) => t.running).toList();
         final MediaQueryData mq = MediaQuery.of(context);
         final bool show =
             run.isNotEmpty && mq.orientation == Orientation.portrait;
@@ -1107,8 +1105,11 @@ class WaveLogo extends StatelessWidget {
       width: size * 1.7,
       height: size * 1.7,
       filterQuality: FilterQuality.medium,
-      errorBuilder: (_, __, ___) =>
-          Icon(Icons.headphones_rounded, size: size, color: C.cyan),
+      errorBuilder: (_, __, ___) => Icon(
+        Icons.headphones_rounded,
+        size: size,
+        color: C.cyan,
+      ),
     );
   }
 }
@@ -1189,7 +1190,8 @@ class _SplashState extends State<Splash> with TickerProviderStateMixin {
               Container(
                 width: 5,
                 height:
-                    8 + 24 * math.sin(wave.value * math.pi * 2 + i * .75).abs(),
+                    8 +
+                    24 * math.sin(wave.value * math.pi * 2 + i * .75).abs(),
                 margin: const EdgeInsets.symmetric(horizontal: 2.5),
                 decoration: BoxDecoration(
                   color: colors[i % colors.length],
@@ -1208,10 +1210,9 @@ class _SplashState extends State<Splash> with TickerProviderStateMixin {
       parent: intro,
       curve: const Interval(0, .6, curve: Curves.easeOut),
     );
-    final Animation<double> pop = Tween<double>(
-      begin: .6,
-      end: 1,
-    ).animate(CurvedAnimation(parent: intro, curve: Curves.easeOutBack));
+    final Animation<double> pop = Tween<double>(begin: .6, end: 1).animate(
+      CurvedAnimation(parent: intro, curve: Curves.easeOutBack),
+    );
     return Scaffold(
       backgroundColor: C.dark ? Colors.black : Colors.white,
       body: Stack(
@@ -1591,11 +1592,7 @@ const List<Source> kSources = <Source>[
 
 const List<List<String>> kPromos = <List<String>>[
   <String>['تحميل سريع', 'الصق الرابط واختر الجودة', 'التنزيلات'],
-  <String>[
-    'يعمل في الخلفية',
-    'تابع التنزيل والاستماع خارج التطبيق',
-    'التنزيلات',
-  ],
+  <String>['يعمل في الخلفية', 'تابع التنزيل والاستماع خارج التطبيق', 'التنزيلات'],
   <String>['مشغّل مصغّر', 'تصفّح التطبيق والفيديو يعمل', 'التنزيلات'],
 ];
 
@@ -1797,13 +1794,7 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
         if (dot <= 0) continue;
         final String ext = name.substring(dot + 1).toLowerCase();
         const List<String> media = <String>[
-          'mp4',
-          'm4a',
-          'mp3',
-          'webm',
-          'mkv',
-          'ts',
-          'ogg',
+          'mp4', 'm4a', 'mp3', 'webm', 'mkv', 'ts', 'ogg',
         ];
         if (!media.contains(ext)) continue;
         final FileStat info = await f.stat();
@@ -2977,8 +2968,9 @@ class Store extends ChangeNotifier with WidgetsBindingObserver {
       String? best;
       int top = -1;
       for (int i = 0; i + 1 < lines.length; i++) {
-        final RegExpMatch? m = RegExp(r'#EXT-X-STREAM-INF:.*?BANDWIDTH=(\d+)')
-            .firstMatch(lines[i]);
+        final RegExpMatch? m = RegExp(
+          r'#EXT-X-STREAM-INF:.*?BANDWIDTH=(\d+)',
+        ).firstMatch(lines[i]);
         final int rate = int.tryParse(m?.group(1) ?? '') ?? -1;
         if (rate > top) {
           top = rate;
@@ -3193,7 +3185,12 @@ Widget chip(String t, Color c) {
   );
 }
 
-Widget gBtn(String l, IconData i, VoidCallback? onTap, {List<Color>? cs}) {
+Widget gBtn(
+  String l,
+  IconData i,
+  VoidCallback? onTap, {
+  List<Color>? cs,
+}) {
   final List<Color> colors = cs ?? C.ocean;
   return GestureDetector(
     onTap: onTap,
@@ -3369,9 +3366,7 @@ Widget bar(double f, {List<Color>? cs, double h = 6}) {
               alignment: Alignment.centerLeft,
               child: FractionallySizedBox(
                 widthFactor: v.clamp(0.004, 1.0).toDouble(),
-                child: Container(
-                  decoration: BoxDecoration(gradient: grad(colors)),
-                ),
+                child: Container(decoration: BoxDecoration(gradient: grad(colors))),
               ),
             );
           },
@@ -3393,8 +3388,7 @@ Widget thumbOf(Task t, {double w = 46, double h = 46, double r = 23}) {
         height: h,
         fit: BoxFit.cover,
         cacheWidth: 200,
-        errorBuilder: (_, _, _) =>
-            SizedBox(width: w, height: h, child: thumbFall(t)),
+        errorBuilder: (_, _, _) => SizedBox(width: w, height: h, child: thumbFall(t)),
       ),
     );
   }
@@ -3525,9 +3519,20 @@ final GlobalKey<NavigatorState> sourcesNav = GlobalKey<NavigatorState>();
 
 void openBrowser(String url, {bool ask = false}) {
   tabIdx.value = 0;
-  sourcesNav.currentState?.push(
-    MaterialPageRoute<void>(builder: (_) => BrowserHost(url, askDownload: ask)),
-  );
+  void push() {
+    sourcesNav.currentState?.push(
+      MaterialPageRoute<void>(
+        builder: (_) => BrowserHost(url, askDownload: ask),
+      ),
+    );
+  }
+
+  // عند فتح التطبيق من المشاركة قد لا يكون التبويب جاهزًا بعد
+  if (sourcesNav.currentState == null) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => push());
+  } else {
+    push();
+  }
 }
 
 class Root extends StatefulWidget {
@@ -3668,114 +3673,111 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
                 children: <Widget>[
                   const MiniBar(),
                   Container(
-                    margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 8,
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                decoration: BoxDecoration(
+                  color: C.card,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: C.line),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: op(Colors.black, C.dark ? .6 : .1),
+                      blurRadius: 20,
+                      offset: const Offset(0, 6),
                     ),
-                    decoration: BoxDecoration(
-                      color: C.card,
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: C.line),
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: op(Colors.black, C.dark ? .6 : .1),
-                          blurRadius: 20,
-                          offset: const Offset(0, 6),
+                  ],
+                ),
+                child: Row(
+                  children: List<Widget>.generate(4, (int k) {
+                    final bool on = k == i;
+                    final int b = k == 1 ? store.badge : 0;
+                    final List<Widget> stackKids = <Widget>[
+                      AnimatedScale(
+                        scale: on ? 1.18 : 1,
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutBack,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 220),
+                          child: Icon(
+                            on ? filled[k] : icons[k],
+                            key: ValueKey<bool>(on),
+                            size: 23,
+                            color: on ? C.cyan : C.dim,
+                          ),
                         ),
-                      ],
-                    ),
-                    child: Row(
-                      children: List<Widget>.generate(4, (int k) {
-                        final bool on = k == i;
-                        final int b = k == 1 ? store.badge : 0;
-                        final List<Widget> stackKids = <Widget>[
-                          AnimatedScale(
-                            scale: on ? 1.18 : 1,
-                            duration: const Duration(milliseconds: 260),
-                            curve: Curves.easeOutBack,
-                            child: AnimatedSwitcher(
-                              duration: const Duration(milliseconds: 220),
-                              child: Icon(
-                                on ? filled[k] : icons[k],
-                                key: ValueKey<bool>(on),
-                                size: 23,
-                                color: on ? C.cyan : C.dim,
+                      ),
+                    ];
+                    if (b > 0) {
+                      stackKids.add(
+                        Positioned(
+                          top: -5,
+                          right: -9,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: C.red,
+                              borderRadius: BorderRadius.circular(9),
+                            ),
+                            child: Text(
+                              '$b',
+                              style: const TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w900,
+                                color: Colors.white,
                               ),
                             ),
                           ),
-                        ];
-                        if (b > 0) {
-                          stackKids.add(
-                            Positioned(
-                              top: -5,
-                              right: -9,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: C.red,
-                                  borderRadius: BorderRadius.circular(9),
-                                ),
-                                child: Text(
-                                  '$b',
-                                  style: const TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          );
-                        }
-                        return Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () {
-                              if (k == 0 && i == 0) {
-                                sourcesNav.currentState?.popUntil(
-                                  (Route<dynamic> r) => r.isFirst,
-                                );
-                              }
-                              setState(() => i = k);
-                              tabIdx.value = k;
-                            },
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 240),
-                              padding: const EdgeInsets.symmetric(vertical: 7),
-                              decoration: BoxDecoration(
-                                color: on ? op(C.cyan, .12) : null,
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  Stack(
-                                    clipBehavior: Clip.none,
-                                    children: stackKids,
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    labels[k],
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: on
-                                          ? FontWeight.w900
-                                          : FontWeight.w600,
-                                      color: on ? C.cyan : C.dim,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                        ),
+                      );
+                    }
+                    return Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (k == 0 && i == 0) {
+                            sourcesNav.currentState?.popUntil(
+                              (Route<dynamic> r) => r.isFirst,
+                            );
+                          }
+                          setState(() => i = k);
+                          tabIdx.value = k;
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 240),
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          decoration: BoxDecoration(
+                            color: on ? op(C.cyan, .12) : null,
+                            borderRadius: BorderRadius.circular(20),
                           ),
-                        );
-                      }),
-                    ),
-                  ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: stackKids,
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                labels[k],
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: on
+                                      ? FontWeight.w900
+                                      : FontWeight.w600,
+                                  color: on ? C.cyan : C.dim,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              ),
                 ],
               ),
             );
@@ -3892,7 +3894,8 @@ class BrowserHost extends StatefulWidget {
   State<BrowserHost> createState() => _BrowserHostState();
 }
 
-class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
+class _BrowserHostState extends State<BrowserHost>
+    with WidgetsBindingObserver {
   Future<void> _js(String code) async {
     try {
       await c?.runJavaScript(code);
@@ -3964,9 +3967,8 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
               mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{},
             )
           : const PlatformWebViewControllerCreationParams();
-      final WebViewController w = WebViewController.fromPlatformCreationParams(
-        params,
-      );
+      final WebViewController w =
+          WebViewController.fromPlatformCreationParams(params);
       w.setJavaScriptMode(JavaScriptMode.unrestricted);
       w.setBackgroundColor(C.bg);
       w.setUserAgent(Platform.isIOS ? uaIPhone : uaMobile);
@@ -4513,7 +4515,11 @@ class _BrowserHostState extends State<BrowserHost> with WidgetsBindingObserver {
                 IconButton(
                   onPressed: () => Navigator.of(context).maybePop(),
                   visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.close_rounded, color: C.text, size: 21),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    color: C.text,
+                    size: 21,
+                  ),
                 ),
               ],
             ),
@@ -4632,7 +4638,11 @@ class DownloadSheet extends StatelessWidget {
                   isDense: true,
                   suffixIcon: IconButton(
                     onPressed: () => c.clear(),
-                    icon: Icon(Icons.cancel_rounded, size: 17, color: C.dim),
+                    icon: Icon(
+                      Icons.cancel_rounded,
+                      size: 17,
+                      color: C.dim,
+                    ),
                   ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
@@ -4709,7 +4719,10 @@ class DownloadSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      Text(sub, style: TextStyle(color: C.dim, fontSize: 10.5)),
+                      Text(
+                        sub,
+                        style: TextStyle(color: C.dim, fontSize: 10.5),
+                      ),
                     ],
                   ),
                 ),
@@ -4955,7 +4968,10 @@ class _QualitiesSheetState extends State<QualitiesSheet> {
         style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
       ),
       const SizedBox(height: 2),
-      Text(bits.join(' · '), style: TextStyle(color: C.dim, fontSize: 10)),
+      Text(
+        bits.join(' · '),
+        style: TextStyle(color: C.dim, fontSize: 10),
+      ),
     ];
     if (err != null) {
       colKids.add(const SizedBox(height: 3));
@@ -5571,7 +5587,11 @@ class HelpSheet extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   s,
-                  style: TextStyle(color: C.dim, fontSize: 11.5, height: 1.7),
+                  style: TextStyle(
+                    color: C.dim,
+                    fontSize: 11.5,
+                    height: 1.7,
+                  ),
                 ),
               ],
             ),
@@ -6848,7 +6868,7 @@ class MorePage extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    chip('الإصدار 19.8', C.cyan),
+                    chip('الإصدار 19.8.1', C.cyan),
                   ],
                 ),
               ),
@@ -7834,37 +7854,36 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     return Theme(
       data: ThemeData.dark(useMaterial3: true),
       child: PopScope<void>(
-        canPop: !(Platform.isAndroid && playing),
-        onPopInvokedWithResult: (bool didPop, Object? result) {
-          if (!didPop && Platform.isAndroid && playing) {
-            unawaited(_exitPlayer());
-          }
-        },
-        child: Scaffold(
-          backgroundColor: Colors.black,
-          body: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onDoubleTapDown: (TapDownDetails d) =>
-                _doubleTapAt = d.globalPosition,
-            onDoubleTap: ready ? _onDoubleTap : null,
-            onHorizontalDragEnd: ready
-                ? (DragEndDetails d) {
-                    final double speed = d.primaryVelocity ?? 0;
-                    if (speed.abs() > 300) {
-                      unawaited(_changeTrack(speed < 0 ? 1 : -1));
-                    }
+      canPop: !(Platform.isAndroid && playing),
+      onPopInvokedWithResult: (bool didPop, Object? result) {
+        if (!didPop && Platform.isAndroid && playing) {
+          unawaited(_exitPlayer());
+        }
+      },
+      child: Scaffold(
+        backgroundColor: Colors.black,
+        body: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+        onDoubleTapDown: (TapDownDetails d) => _doubleTapAt = d.globalPosition,
+        onDoubleTap: ready ? _onDoubleTap : null,
+          onHorizontalDragEnd: ready
+              ? (DragEndDetails d) {
+                  final double speed = d.primaryVelocity ?? 0;
+                  if (speed.abs() > 300) {
+                    unawaited(_changeTrack(speed < 0 ? 1 : -1));
                   }
-                : null,
-            onTap: ready
-                ? () {
-                    setState(() => showUi = !showUi);
-                    if (showUi) schedule();
-                  }
-                : null,
-            child: body,
-          ),
+                }
+              : null,
+          onTap: ready
+              ? () {
+                  setState(() => showUi = !showUi);
+                  if (showUi) schedule();
+                }
+              : null,
+          child: body,
         ),
       ),
+    ),
     );
   }
 }
