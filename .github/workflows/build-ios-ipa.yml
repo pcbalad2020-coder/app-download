@@ -21,7 +21,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
+          cache: false
 
       - name: Get Flutter dependencies
         run: flutter pub get
@@ -30,7 +30,12 @@ jobs:
         run: ruby ios/add_share_extension.rb
 
       - name: Build unsigned iOS app
-        run: flutter build ios --release --no-codesign --dart-define=RAPID_KEY=${{ secrets.RAPID_KEY }}
+        run: |
+          for i in 1 2 3; do
+            flutter build ios --release --no-codesign --dart-define=RAPID_KEY=${{ secrets.RAPID_KEY }} && exit 0
+            sleep 30
+          done
+          exit 1
 
       - name: Package unsigned IPA
         run: |
